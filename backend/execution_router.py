@@ -171,7 +171,7 @@ class AdaptiveExecutionRouter:
                 net_cost_bps=baseline_bps,
                 market_baseline_bps=baseline_bps,
                 estimated_savings_bps=0.0,
-                notes="Direct Perpetual mode: fired immediate market (taker) order.",
+                notes="Direct perpetual mode: sent a market order straight away.",
             )
 
         decision = self.predict_route(

@@ -939,7 +939,7 @@ class DeltaClient:
                     ],
                     "delta_order_id": order_tag,
                     "venue": "dry_run_simulation",
-                    "notes": f"Dry-Run Maker Peg filled {lots}/{lots} lots at {peg_price}.",
+                    "notes": f"Rested as maker and filled {lots} of {lots} lots at {peg_price}. Dry run, nothing sent.",
                 }
             return {
                 "final_route": "TAKER",
@@ -955,7 +955,7 @@ class DeltaClient:
                 ],
                 "delta_order_id": order_tag,
                 "venue": "dry_run_simulation",
-                "notes": f"Dry-Run Taker crossed {lots}/{lots} lots at {cross_price}.",
+                "notes": f"Crossed the spread as taker and filled {lots} of {lots} lots at {cross_price}. Dry run, nothing sent.",
             }
 
         t0 = time.perf_counter()
@@ -1006,7 +1006,7 @@ class DeltaClient:
                 ],
                 "delta_order_id": order_tag,
                 "venue": "live_l2_sim_fallback",
-                "notes": f"Live L2 simulated fill ({err_msg[:110]}).",
+                "notes": f"Simulated against the live order book because the order was refused ({err_msg[:110]}).",
             }
 
         raise RuntimeError(f"No executable Delta Testnet product_id available for {quote.symbol}")
@@ -1059,7 +1059,7 @@ class DeltaClient:
                 "lifecycle_steps": steps,
                 "delta_order_id": f"testnet-ord-{oid}",
                 "venue": "delta_testnet_v2_live",
-                "notes": f"Live Testnet market order filled #{oid}.",
+                "notes": f"Market order #{oid} filled on the testnet.",
             }
 
         # MAKER_PEG: place post-only limit order and monitor during timeout τ
@@ -1109,7 +1109,7 @@ class DeltaClient:
                 "lifecycle_steps": steps,
                 "delta_order_id": f"testnet-ord-{oid}",
                 "venue": "delta_testnet_v2_live",
-                "notes": f"Live Testnet Maker Peg #{oid} filled {lots}/{lots} lots within τ.",
+                "notes": f"Maker order #{oid} filled {lots} of {lots} lots on the testnet before τ ran out.",
             }
 
         # Timeout τ expired -> Pull resting order via DELETE /v2/orders and reconcile exact partial fill
@@ -1141,7 +1141,7 @@ class DeltaClient:
                 "lifecycle_steps": steps,
                 "delta_order_id": f"testnet-ord-{oid}",
                 "venue": "delta_testnet_v2_live",
-                "notes": f"Order #{oid} completed during cancellation.",
+                "notes": f"Order #{oid} filled while it was being cancelled.",
             }
 
         # Measure price drift against fresh live ticker before deciding to cross spread
@@ -1170,7 +1170,7 @@ class DeltaClient:
                 "lifecycle_steps": steps,
                 "delta_order_id": f"testnet-ord-{oid} (cancelled)",
                 "venue": "delta_testnet_v2_live",
-                "notes": f"Maker #{oid} cancelled at τ; remaining {unfilled} lots skipped ({why}).",
+                "notes": f"Maker order #{oid} cancelled at τ. The other {unfilled} lots were skipped ({why}).",
             }
 
         # Taker fallback for remaining unfilled size ONLY
@@ -1205,7 +1205,7 @@ class DeltaClient:
             "lifecycle_steps": steps,
             "delta_order_id": f"testnet-ord-{oid}->{mkt_oid}",
             "venue": "delta_testnet_v2_live",
-            "notes": f"Maker {filled_lots} + Taker remainder {unfilled} lots filled (#{mkt_oid}).",
+            "notes": f"{filled_lots} lots filled as maker, the other {unfilled} as taker (#{mkt_oid}).",
         }
 
     async def _execute_paired_spread_testnet(
@@ -1283,7 +1283,7 @@ class DeltaClient:
                 "lifecycle_steps": steps,
                 "delta_order_id": f"testnet-ord-{joined}",
                 "venue": "delta_testnet_v2_live",
-                "notes": f"Live Testnet spread market legs filled (#{joined}).",
+                "notes": f"Spread legs filled at market on the testnet (#{joined}).",
             }
 
         # Poll Maker leg statuses up to min(timeout_sec, 4.5)
@@ -1315,7 +1315,7 @@ class DeltaClient:
                 "lifecycle_steps": steps,
                 "delta_order_id": f"testnet-ord-{joined}",
                 "venue": "delta_testnet_v2_live",
-                "notes": f"Live Testnet Maker spread legs filled (#{joined}) within τ.",
+                "notes": f"Spread legs filled as maker on the testnet before τ ran out (#{joined}).",
             }
 
         # Cancel remaining resting leg orders via DELETE /v2/orders
@@ -1377,7 +1377,7 @@ class DeltaClient:
                 "lifecycle_steps": steps,
                 "delta_order_id": f"testnet-ord-{joined} (cancelled)",
                 "venue": "delta_testnet_v2_live",
-                "notes": f"Spread Maker legs cancelled at τ ({why}).",
+                "notes": f"Maker spread legs cancelled at τ ({why}).",
             }
 
         # Convert remaining unfilled leg quantities to market orders
@@ -1419,5 +1419,5 @@ class DeltaClient:
             "lifecycle_steps": steps,
             "delta_order_id": f"testnet-ord-{joined_ids}",
             "venue": "delta_testnet_v2_live",
-            "notes": f"Timeout τ expired; converted unfilled spread size to market (#{joined_ids}).",
+            "notes": f"τ ran out, so the unfilled spread size went to market (#{joined_ids}).",
         }

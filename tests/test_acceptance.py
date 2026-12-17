@@ -31,7 +31,8 @@ def setup_function() -> None:
 def test_dashboard_health_and_live_market_endpoint() -> None:
     html_resp = client.get("/")
     assert html_resp.status_code == 200
-    assert "Delta.Exchange" in html_resp.text or "Delta<strong>.Exchange</strong>" in html_resp.text
+    assert "Execution Router" in html_resp.text
+    assert "/static/app.js" in html_resp.text
 
     health = client.get("/api/health").json()
     assert health["status"] == "ok"
@@ -228,3 +229,35 @@ def test_judge_custom_qty_hint_xrpusd_and_direct_perpetual_mode() -> None:
     assert c_dir["selected_contract"] == "ETHUSD.P"
     assert c_dir["execution"]["route"] == "TAKER"
     assert c_dir["execution"]["estimated_savings_bps"] == 0.0
+
+
+def test_forecast_model_insights_and_replay_curve() -> None:
+    fc = client.get("/api/forecast/BTC").json()
+    assert fc["symbol"] == "BTCUSD"
+    assert len(fc["forecast"]) == 25
+    last = fc["forecast"][-1]
+    # The cone widens with the horizon and the 50% band sits inside the 90% band.
+    assert last["lo90"] < last["lo50"] < last["mid"] < last["hi50"] < last["hi90"]
+    params = fc["volatility"]["params"]
+    assert 0 < params["persistence"] < 1
+    assert 0.0 <= fc["volatility"]["backtest"]["coverage90"] <= 1.0
+    assert client.get("/api/forecast/DOGEUSD").status_code == 404
+
+    ins = client.get("/api/models/insights?category=native_spread").json()
+    surface = ins["surface"]
+    assert len(surface["p_fill"]) == len(surface["taus"])
+    assert len(surface["p_fill"][0]) == len(surface["spreads"])
+    assert ins["calibration"]["available"] and len(ins["calibration"]["bins"]) == 10
+    assert abs(sum(x["value"] for x in ins["importances"]["fill"]) - 1.0) < 0.01
+    assert client.get("/api/models/insights?category=nonsense").status_code == 400
+
+    curve = client.get("/api/replay-benchmark/curve?timeout_sec=6").json()
+    bench = client.get("/api/replay-benchmark?timeout_sec=6").json()
+    assert curve["n"] == bench["sample_size"]
+    points = [p["router"] for p in curve["curve"]]
+    assert len(points) <= 180
+    # Average saving per alert implied by the curve matches the benchmark table.
+    by = {p["policy_id"]: p for p in bench["policies"]}
+    expected = by["always_market"]["total_net_cost_bps"] - by["delta_execution_router"]["total_net_cost_bps"]
+    assert abs(curve["total_saved_bps"] / curve["n"] - expected) < 0.05
+    assert sum(curve["histogram"]["router"]) == curve["n"]

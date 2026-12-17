@@ -16,6 +16,44 @@ HORIZON_DAYS = {
 }
 
 
+def _ordinal(n: float) -> str:
+    num = int(round(n))
+    if 11 <= num % 100 <= 13:
+        return f"{num}th"
+    return f"{num}{({1: 'st', 2: 'nd', 3: 'rd'}).get(num % 10, 'th')}"
+
+
+def _structure_name(symbol: str) -> str:
+    if symbol.startswith("CS-"):
+        return "call spread"
+    if symbol.startswith("PS-"):
+        return "put spread"
+    if symbol.startswith("C-"):
+        return "call"
+    if symbol.startswith("P-"):
+        return "put"
+    return "perpetual"
+
+
+def _ordinal(n: float) -> str:
+    num = int(round(n))
+    if 11 <= num % 100 <= 13:
+        return f"{num}th"
+    return f"{num}{({1: 'st', 2: 'nd', 3: 'rd'}).get(num % 10, 'th')}"
+
+
+def _structure_name(symbol: str) -> str:
+    if symbol.startswith("CS-"):
+        return "call spread"
+    if symbol.startswith("PS-"):
+        return "put spread"
+    if symbol.startswith("C-"):
+        return "call"
+    if symbol.startswith("P-"):
+        return "put"
+    return "perpetual"
+
+
 @dataclass
 class SelectionOutcome:
     outcome_type: str  # "SELECTED" | "FALLBACK_PERP" | "PENDING_APPROVAL" | "SUGGESTED" | "DIRECT_PERP"
@@ -82,7 +120,7 @@ class StructureSelector:
                 fee_gst_usd=round(perp.spot_price * perp.contract_value * perp_lots * 0.0005 * 1.18, 2),
                 spread_cost_usd=round(0.5 * (perp.best_ask - perp.best_bid) * perp.contract_value * perp_lots, 2),
                 book_depth_usd=perp.book_depth_usd,
-                reason="Direct Perpetual mode enabled (Hero Model #1 bypassed per trader toggle).",
+                reason="Direct perpetual mode is on, so structuring was skipped.",
             )
             return SelectionOutcome(
                 outcome_type="DIRECT_PERP",
@@ -92,7 +130,7 @@ class StructureSelector:
                 perp_lots=perp_lots,
                 max_loss_usd=None,
                 vega_reduction_pct=None,
-                rationale="Direct Perpetual mode active: bypassed options structuring and routed directly to perpetual market order.",
+                rationale="Direct perpetual mode is on. The router skipped options and sent a market order on the perpetual, exactly like the standard webhook.",
                 evaluations=[eval_item],
             )
 
@@ -113,7 +151,7 @@ class StructureSelector:
                 fee_gst_usd=round(perp.spot_price * perp.contract_value * perp_lots * 0.0002 * 1.18, 2),
                 spread_cost_usd=round(0.5 * (perp.best_ask - perp.best_bid) * perp.contract_value * perp_lots, 2),
                 book_depth_usd=perp.book_depth_usd,
-                reason="Allowed instruments mandate restricted to Perpetuals; passing straight to Model #2 Maker/Taker router.",
+                reason="Your rules allow perpetuals only.",
             )
             outcome_kind = "SUGGESTED" if config.approval_mode == "suggest_first" else "SELECTED"
             return SelectionOutcome(
@@ -125,8 +163,8 @@ class StructureSelector:
                 max_loss_usd=None,
                 vega_reduction_pct=None,
                 rationale=(
-                    f"Options/spreads disabled in trader mandate. Keeping {perp.symbol} ({perp_lots} lots) "
-                    f"with Pre-Trade Desync protection and Model #2 Maker/Taker optimization."
+                    f"Your rules allow perpetuals only, so the router kept {perp.symbol} ({perp_lots} lots). "
+                    f"The duplicate guard and maker/taker routing still apply."
                 ),
                 evaluations=[perp_eval],
             )
@@ -156,8 +194,8 @@ class StructureSelector:
                         iv_pct=round(c.iv_decimal * 100.0, 1),
                         book_depth_usd=c.book_depth_usd,
                         reason=(
-                            f"Thin L2 option depth (${c.book_depth_usd:,.0f} < "
-                            f"${config.min_book_depth_usd:,.0f} guardrail)."
+                            f"Book too thin: ${c.book_depth_usd:,.0f} of depth against your "
+                            f"${config.min_book_depth_usd:,.0f} minimum."
                         ),
                     )
                 )
@@ -179,8 +217,8 @@ class StructureSelector:
                 fee_gst_usd=round(perp.spot_price * perp.contract_value * perp_lots * 0.0002 * 1.18, 2),
                 spread_cost_usd=round(0.5 * (perp.best_ask - perp.best_bid) * perp.contract_value * perp_lots, 2),
                 reason=(
-                    f"Liquidity fallback target (Perpetual L2 depth ${perp.book_depth_usd:,.0f} >= "
-                    f"${config.min_book_depth_usd:,.0f})."
+                    f"Fallback. The perpetual book has ${perp.book_depth_usd:,.0f} of depth, "
+                    f"above your ${config.min_book_depth_usd:,.0f} minimum."
                 ),
             )
             evals = [fallback_eval] + thin_rejected
@@ -192,12 +230,12 @@ class StructureSelector:
                 outcome_kind = "FALLBACK_PERP"
 
             rationale = (
-                f"Live Delta option depth on {alert.symbol} (${observed_depth:,.0f}) is below "
-                f"${config.min_book_depth_usd:,.0f} liquidity threshold. "
+                f"Options on {alert.symbol} show ${observed_depth:,.0f} of book depth, below your "
+                f"${config.min_book_depth_usd:,.0f} minimum. "
                 + (
-                    f"Holding {perp.symbol} fallback ({perp_lots} lots) for trader confirmation."
+                    f"Holding {perp.symbol} ({perp_lots} lots) until you confirm."
                     if outcome_kind in ("PENDING_APPROVAL", "SUGGESTED")
-                    else f"Automatically fell back to liquid {perp.symbol} ({perp_lots} lots)."
+                    else f"The router fell back to {perp.symbol} ({perp_lots} lots), which is liquid."
                 )
             )
             return SelectionOutcome(
@@ -320,31 +358,31 @@ class StructureSelector:
             is_winner = idx == 0
 
             if cand.category == "native_spread":
-                v_txt = f"cuts Vega {vega_reduction_pct:.0f}% & " if vega_reduction_pct else ""
+                v_txt = f"Cuts vega by {vega_reduction_pct:.0f}% and caps" if vega_reduction_pct else "Caps"
                 reason = (
-                    f"Best risk-adjusted payoff; {v_txt}caps max loss at ${meta['total_max_loss']:,.2f} with 1-leg spread economics."
+                    f"Best risk-adjusted payoff. {v_txt} the loss at ${meta['total_max_loss']:,.2f}."
                     if is_winner
-                    else f"Defined-risk vertical spread (max loss ${meta['total_max_loss']:,.2f})."
+                    else f"Defined risk, with the loss capped at ${meta['total_max_loss']:,.2f}."
                 )
             elif cand.category == "outright_option":
                 if not is_winner:
                     if iv_rank >= 55.0:
                         reason = (
-                            f"High IV-crush & Theta drag (-${meta['theta_drag'] + meta['vega_drag']:,.2f} over {alert.horizon}) "
-                            f"at {iv_rank:.0f}th pct IV."
+                            f"Options are expensive ({_ordinal(iv_rank)} percentile IV). Theta and vega would cost "
+                            f"${meta['theta_drag'] + meta['vega_drag']:,.2f} over {alert.horizon}."
                         )
                     else:
                         reason = (
-                            f"Theta decay & option spread cost (-${meta['theta_drag'] + meta['spread_cost']:,.2f} over {alert.horizon}) "
-                            f"outweighs payoff at {iv_rank:.0f}th pct IV."
+                            f"Theta and the option's spread would cost ${meta['theta_drag'] + meta['spread_cost']:,.2f} "
+                            f"over {alert.horizon}, more than the expected payoff."
                         )
                 else:
-                    reason = f"Convex upside selected (max loss capped at ${meta['total_max_loss']:,.2f})."
+                    reason = f"Most convex payoff, with the loss capped at ${meta['total_max_loss']:,.2f}."
             else:
                 reason = (
-                    f"Uncapped downside tail risk (-${meta['tail_penalty']:,.2f} tail penalty) & full-notional fee drag under ${config.max_risk_usd:,.0f} cap."
+                    f"Unlimited downside (${meta['tail_penalty']:,.2f} tail penalty) and fees on the full notional."
                     if not is_winner
-                    else "Linear delta exposure with deep perpetual order book."
+                    else "Straight delta exposure on a deep perpetual book."
                 )
 
             evaluations.append(
@@ -370,21 +408,23 @@ class StructureSelector:
 
         evaluations.extend(thin_rejected)
 
-        iv_regime_label = "Elevated" if iv_rank >= 60 else ("Moderate" if iv_rank >= 35 else "Compressed")
+        iv_regime_label = "elevated" if iv_rank >= 60 else ("moderate" if iv_rank >= 35 else "compressed")
         if top_cand.category == "native_spread":
-            v_str = f"cuts Vega drag by {vega_reduction_pct:.0f}% vs outright option and " if vega_reduction_pct else ""
+            v_str = f"cuts vega by {vega_reduction_pct:.0f}% against the outright option and " if vega_reduction_pct else ""
             rationale = (
-                f"Live IV Rank {iv_rank:.0f}th pct ({iv_regime_label}, ATM IV {universe.atm_iv_decimal * 100:.1f}% vs "
-                f"24h RV {universe.realized_vol_decimal * 100:.1f}%). Native Spread {top_cand.symbol} ({top_meta['lots']} lots) "
-                f"{v_str}caps max loss at ${top_meta['total_max_loss']:,.2f} (<= ${config.max_risk_usd:,.0f} cap)."
+                f"IV rank is in the {_ordinal(iv_rank)} percentile, so volatility is {iv_regime_label}: ATM IV "
+                f"{universe.atm_iv_decimal * 100:.1f}% against {universe.realized_vol_decimal * 100:.1f}% realized over 24h. "
+                f"The {_structure_name(top_cand.symbol)} {top_cand.symbol} ({top_meta['lots']} lots) {v_str}caps the loss "
+                f"at ${top_meta['total_max_loss']:,.2f}, inside your ${config.max_risk_usd:,.0f} limit."
             )
         elif top_cand.category == "outright_option":
             rationale = (
-                f"Live IV Rank {iv_rank:.0f}th pct ({iv_regime_label}). Outright option {top_cand.symbol} "
-                f"({top_meta['lots']} lots) offers highest convex payoff with max loss capped at ${top_meta['total_max_loss']:,.2f}."
+                f"IV rank is in the {_ordinal(iv_rank)} percentile, so volatility is {iv_regime_label}. The "
+                f"{_structure_name(top_cand.symbol)} {top_cand.symbol} ({top_meta['lots']} lots) has the most convex "
+                f"payoff, with the loss capped at ${top_meta['total_max_loss']:,.2f}."
             )
         else:
-            rationale = f"Selected {top_cand.symbol} ({top_meta['lots']} lots) based on live liquidity and mandate."
+            rationale = f"Picked {top_cand.symbol} ({top_meta['lots']} lots) on live liquidity and your rules."
 
         # Level 3 Control: Suggest-First Autonomy Mode
         if config.approval_mode == "suggest_first":
@@ -396,7 +436,7 @@ class StructureSelector:
                 perp_lots=perp_lots,
                 max_loss_usd=top_meta["total_max_loss"],
                 vega_reduction_pct=vega_reduction_pct if top_cand.category == "native_spread" else None,
-                rationale=f"[Suggest-First Mode] {rationale}",
+                rationale=rationale,
                 evaluations=evaluations,
             )
 
@@ -412,8 +452,8 @@ class StructureSelector:
                     max_loss_usd=top_meta["total_max_loss"],
                     vega_reduction_pct=vega_reduction_pct if top_cand.category == "native_spread" else None,
                     rationale=(
-                        f"Structure confidence ({top_conf:.2f}) is below trader threshold ({config.min_confidence:.2f}). "
-                        f"Holding {top_cand.symbol} ({top_meta['lots']} lots) for 1-click confirmation or Perpetual override."
+                        f"Confidence in the best structure is {top_conf:.2f}, below your {config.min_confidence:.2f} threshold. "
+                        f"Holding {top_cand.symbol} ({top_meta['lots']} lots) for you to confirm or switch to the perpetual."
                     ),
                     evaluations=evaluations,
                 )
@@ -431,8 +471,8 @@ class StructureSelector:
                 max_loss_usd=None,
                 vega_reduction_pct=None,
                 rationale=(
-                    f"Structure confidence ({top_conf:.2f}) below {config.min_confidence:.2f} guardrail; "
-                    f"automatically reverted to {perp.symbol} ({perp_lots} lots)."
+                    f"Confidence in the best structure is {top_conf:.2f}, below your {config.min_confidence:.2f} threshold, "
+                    f"so the router fell back to {perp.symbol} ({perp_lots} lots)."
                 ),
                 evaluations=evaluations,
             )

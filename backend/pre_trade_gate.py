@@ -48,8 +48,8 @@ class PreTradeGate:
                     available_margin_usd=round(avail, 2),
                     margin_buffer_pct=current_buf,
                     reason=(
-                        f"Desync guard blocked duplicate {alert.side.upper()}: account already holds "
-                        f"open {alert.symbol} exposure ({held_desc})."
+                        f"You already hold a {'long' if alert.side == 'buy' else 'short'} {alert.symbol} position "
+                        f"({held_desc}). A second {alert.side} alert would double it, so nothing was sent."
                     ),
                     data_source=source,
                 ),
@@ -67,8 +67,8 @@ class PreTradeGate:
                     available_margin_usd=round(avail, 2),
                     margin_buffer_pct=round(free_ratio * 100.0, 1),
                     reason=(
-                        f"Margin floor breach: free margin ${avail:,.2f} ({free_ratio * 100:.1f}% of equity) "
-                        f"is below 20% safety buffer."
+                        f"Free margin is ${avail:,.2f}, {free_ratio * 100:.1f}% of equity. "
+                        f"The floor is 20%, so nothing was sent."
                     ),
                     data_source=source,
                 ),
@@ -87,14 +87,14 @@ class PreTradeGate:
         underlying = alert.symbol.replace("USD", "")
         if effective_risk < config.max_risk_usd:
             reason = (
-                f"0 open {underlying} same-side exposure; free margin ${avail:,.2f} healthy "
-                f"(trade risk scaled to ${effective_risk:,.2f} within ${config.max_risk_usd:,.0f} cap, "
-                f"{margin_buffer_pct}% margin buffer)."
+                f"No open {underlying} position on this side. Free margin is ${avail:,.2f}, so risk was "
+                f"scaled to ${effective_risk:,.2f} (your cap is ${config.max_risk_usd:,.0f}). "
+                f"{margin_buffer_pct}% of equity stays free after the trade."
             )
         else:
             reason = (
-                f"0 open {underlying} exposure; ${avail:,.2f} free margin satisfies "
-                f"${config.max_risk_usd:,.0f} risk cap ({margin_buffer_pct}% margin buffer)."
+                f"No open {underlying} position on this side. ${avail:,.2f} of free margin covers your "
+                f"${config.max_risk_usd:,.0f} risk cap, and {margin_buffer_pct}% of equity stays free after the trade."
             )
 
         return (
