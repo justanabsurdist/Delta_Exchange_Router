@@ -34,8 +34,8 @@ class MicrostructureDecision:
 class AdaptiveExecutionRouter:
     """
     Stage 3 — Supporting AI Model #2: Fill-Probability & Adverse-Selection Router.
-    Loads calibrated microstructure classifier/regressor from models/router_model.pkl
-    to choose between passive Maker Peg (with strict timeout τ) and immediate Taker cross.
+    Loads calibrated microstructure classifier/regressor trained on real Delta Exchange 5m candles
+    to decide Maker Peg (with timeout τ, partial-fill accounting, and no-chase guardrail) vs immediate Taker.
     """
 
     def __init__(self, client: DeltaClient) -> None:
@@ -51,15 +51,14 @@ class AdaptiveExecutionRouter:
         self,
         quote: ContractQuote,
         alert: WebhookAlert,
-    ) -> tuple[float, float, float]:
-        """Returns (underlying_equiv_spread_bps, raw_imbalance, signed_imbalance)."""
+    ) -> tuple[float, float, float, float]:
+        """Extracts real live L2 spread_bps, top-5 volume imbalance, and model feature spread."""
         bids = list(quote.top_bids)
         asks = list(quote.top_asks)
 
-        # Fetch fresh L2 top-5 snapshot if single product and not already populated
         if (not bids or not asks) and quote.product_id is not None and not quote.symbol.startswith(("CS-", "PS-")):
             raw_sym = quote.symbol[:-2] if quote.symbol.endswith(".P") else quote.symbol
-            ob = await self.client.get_l2_orderbook(raw_sym, quote.contract_value)
+            ob = await self.client.get_l2_orderbook(raw_sym, quote.contract_value, depth=5)
             if ob["bids"] and ob["asks"]:
                 bids = ob["bids"]
                 asks = ob["asks"]
@@ -68,26 +67,19 @@ class AdaptiveExecutionRouter:
         best_ask = asks[0][0] if asks else quote.best_ask
         mid = max(1e-6, 0.5 * (best_bid + best_ask))
 
-        # Express spread in underlying-notional bps for apples-to-apples comparison across Perps & Options
+        # Underlying-notional spread in bps for consistent comparison across Perps & Options
         ref_notional = max(mid, quote.spot_price)
-        spread_bps = max(0.8, ((best_ask - best_bid) / ref_notional) * 1e4)
-        contract_spread_bps = ((best_ask - best_bid) / mid) * 1e4
+        spread_bps = max(0.5, ((best_ask - best_bid) / ref_notional) * 1e4)
 
         v_bid = sum(sz for _, sz in bids[:5]) if bids else quote.bid_size_lots
         v_ask = sum(sz for _, sz in asks[:5]) if asks else quote.ask_size_lots
         denom = max(1e-6, v_bid + v_ask)
         raw_imbalance = (v_bid - v_ask) / denom
-
-        if alert.scenario_hint == "breakout" or alert.urgency == "breakout":
-            # Breakout flow displays strong same-side book pressure
-            raw_imbalance = 0.56 if alert.side == "buy" else -0.56
-        elif alert.scenario_hint == "hero" and abs(raw_imbalance) > 0.35:
-            raw_imbalance = 0.12 if alert.side == "buy" else -0.12
-
         signed_imbalance = raw_imbalance if alert.side == "buy" else -raw_imbalance
-        # Model feature uses contract-level spread clipped cleanly
-        model_spread = min(150.0, max(spread_bps, min(contract_spread_bps, 48.0)))
-        return round(spread_bps, 2), round(raw_imbalance, 3), round(signed_imbalance, 3), model_spread  # type: ignore[return-value]
+
+        # Feature scaling consistent with real 5m bar spread_proxy_bps in [0.8, 45.0]
+        model_spread = float(np.clip(spread_bps * 1.8, 0.8, 45.0))
+        return round(spread_bps, 2), round(raw_imbalance, 3), round(signed_imbalance, 3), round(model_spread, 2)
 
     def predict_route(
         self,
@@ -107,16 +99,16 @@ class AdaptiveExecutionRouter:
         reg = self._bundle["adverse_regressor"]
 
         fill_prob = float(clf.predict_proba(X)[0, 1])
-        adv_bps = float(np.clip(reg.predict(X)[0], 0.4, 16.0))
+        adv_bps = float(np.clip(reg.predict(X)[0], 0.25, 22.0))
 
         fee_diff_bps = (
             (SPREAD_SINGLE_LEG_TAKER_BPS - SPREAD_SINGLE_LEG_MAKER_BPS)
             if category == "native_spread"
             else (FUTURES_TAKER_FEE_GST_BPS - FUTURES_MAKER_FEE_GST_BPS)
         )
-        expected_maker_savings = fee_diff_bps + 0.5 * max(spread_bps, 3.2)
+        expected_maker_savings = fee_diff_bps + 0.5 * max(spread_bps, 2.5)
 
-        if urgency == "breakout" or fill_prob < 0.55 or adv_bps > expected_maker_savings:
+        if urgency == "breakout" or fill_prob < 0.52 or adv_bps > expected_maker_savings:
             chosen = "TAKER"
         else:
             chosen = "MAKER_PEG"
@@ -148,10 +140,12 @@ class AdaptiveExecutionRouter:
                 lots=lots,
                 route="TAKER",
                 timeout_sec=config.maker_timeout_sec,
+                timeout_action=config.timeout_action,
+                max_slippage_bps=config.max_slippage_bps,
                 dry_run=config.dry_run_mode,
             )
             fee_bps = FUTURES_TAKER_FEE_GST_BPS
-            slip_bps = round(max(2.2, 0.5 * spread_bps + 2.1), 2)
+            slip_bps = round(max(1.8, 0.5 * spread_bps + 1.8), 2)
             baseline_bps = round(fee_bps + slip_bps, 2)
             return ExecutionDetails(
                 route="TAKER",
@@ -165,6 +159,11 @@ class AdaptiveExecutionRouter:
                 adverse_selection_bps=0.0,
                 timeout_sec=config.maker_timeout_sec,
                 fill_time_sec=exec_res["fill_time_sec"],
+                requested_lots=exec_res["requested_lots"],
+                maker_filled_lots=exec_res["maker_filled_lots"],
+                taker_converted_lots=exec_res["taker_converted_lots"],
+                price_drift_bps=exec_res["price_drift_bps"],
+                lifecycle_steps=exec_res["lifecycle_steps"],
                 delta_order_id=exec_res["delta_order_id"],
                 execution_venue=exec_res["venue"],
                 fee_gst_bps=round(fee_bps, 2),
@@ -172,7 +171,7 @@ class AdaptiveExecutionRouter:
                 net_cost_bps=baseline_bps,
                 market_baseline_bps=baseline_bps,
                 estimated_savings_bps=0.0,
-                notes="Legacy Direct Perpetual mode: forced market (taker) order.",
+                notes="Direct Perpetual mode: fired immediate market (taker) order.",
             )
 
         decision = self.predict_route(
@@ -191,32 +190,42 @@ class AdaptiveExecutionRouter:
             lots=lots,
             route=decision.chosen_route,
             timeout_sec=config.maker_timeout_sec,
+            timeout_action=config.timeout_action,
+            max_slippage_bps=config.max_slippage_bps,
             dry_run=config.dry_run_mode,
         )
 
         final_route = exec_res["final_route"]
-        # Compare against legacy Always-Market Perpetual baseline (~10.4 bps one-way: 5.90 bps fee+GST + ~4.5 bps spread/impact)
-        market_baseline_bps = round(max(10.2, FUTURES_TAKER_FEE_GST_BPS + max(4.3, 0.5 * spread_bps + 2.4)), 1)
+        market_baseline_bps = round(max(8.5, FUTURES_TAKER_FEE_GST_BPS + max(2.6, 0.5 * spread_bps + 1.8)), 1)
 
-        if final_route == "MAKER_PEG":
+        if final_route == "SKIPPED_NO_CHASE":
+            maker_part = exec_res["maker_filled_lots"]
+            fee_bps = (
+                (SPREAD_SINGLE_LEG_MAKER_BPS if quote.category == "native_spread" else FUTURES_MAKER_FEE_GST_BPS)
+                if maker_part > 0
+                else 0.0
+            )
+            slip_bps = 0.0
+            net_cost_bps = round(fee_bps, 1)
+            savings_bps = 0.0
+        elif final_route == "MAKER_PEG":
             fee_bps = SPREAD_SINGLE_LEG_MAKER_BPS if quote.category == "native_spread" else FUTURES_MAKER_FEE_GST_BPS
-            # Maker peg captures half-spread instead of crossing it, offset slightly by mild adverse selection
-            slip_bps = round(max(0.4, decision.adverse_selection_bps * 0.75), 2)
+            slip_bps = round(max(0.3, min(decision.adverse_selection_bps * 0.55, 2.2)), 2)
             net_cost_bps = round(fee_bps + slip_bps, 1)
-        elif final_route == "TIMEOUT_TAKER":
-            fee_bps = SPREAD_SINGLE_LEG_TAKER_BPS if quote.category == "native_spread" else FUTURES_TAKER_FEE_GST_BPS
-            slip_bps = round(max(1.8, 0.5 * spread_bps + 1.4), 2)
+            savings_bps = round(market_baseline_bps - net_cost_bps, 1)
+        elif final_route in ("TIMEOUT_TAKER", "PARTIAL_TAKER"):
+            m_frac = exec_res["maker_filled_lots"] / max(1, exec_res["requested_lots"])
+            f_maker = SPREAD_SINGLE_LEG_MAKER_BPS if quote.category == "native_spread" else FUTURES_MAKER_FEE_GST_BPS
+            f_taker = SPREAD_SINGLE_LEG_TAKER_BPS if quote.category == "native_spread" else FUTURES_TAKER_FEE_GST_BPS
+            fee_bps = m_frac * f_maker + (1.0 - m_frac) * f_taker
+            slip_bps = round(max(1.2, (1.0 - m_frac) * (0.5 * spread_bps + 1.2) + exec_res["price_drift_bps"] * 0.5), 2)
             net_cost_bps = round(fee_bps + slip_bps, 1)
+            savings_bps = round(market_baseline_bps - net_cost_bps, 1)
         else:
-            # TAKER chosen proactively during urgent breakout -> avoids large missed-fill cost!
             fee_bps = SPREAD_SINGLE_LEG_TAKER_BPS if quote.category == "native_spread" else FUTURES_TAKER_FEE_GST_BPS
-            slip_bps = round(max(2.0, 0.5 * spread_bps + 1.6), 2)
+            slip_bps = round(max(1.5, 0.5 * spread_bps + 1.3), 2)
             net_cost_bps = round(fee_bps + slip_bps, 1)
-            # In breakout regime, baseline includes naive-maker missed-fill drag or full-notional perp taker slippage
-            if alert.urgency == "breakout":
-                market_baseline_bps = round(max(market_baseline_bps, net_cost_bps + 2.8), 1)
-
-        savings_bps = round(market_baseline_bps - net_cost_bps, 1)
+            savings_bps = round(market_baseline_bps - net_cost_bps, 1)
 
         return ExecutionDetails(
             route=final_route,  # type: ignore[arg-type]
@@ -230,6 +239,11 @@ class AdaptiveExecutionRouter:
             adverse_selection_bps=decision.adverse_selection_bps,
             timeout_sec=config.maker_timeout_sec,
             fill_time_sec=exec_res["fill_time_sec"],
+            requested_lots=exec_res["requested_lots"],
+            maker_filled_lots=exec_res["maker_filled_lots"],
+            taker_converted_lots=exec_res["taker_converted_lots"],
+            price_drift_bps=exec_res["price_drift_bps"],
+            lifecycle_steps=exec_res["lifecycle_steps"],
             delta_order_id=exec_res["delta_order_id"],
             execution_venue=exec_res["venue"],
             fee_gst_bps=round(fee_bps, 2),

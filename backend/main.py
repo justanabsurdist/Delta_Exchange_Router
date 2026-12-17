@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from backend.delta_client import ContractQuote, DeltaClient
+from backend.delta_client import ContractQuote, DeltaClient, get_api_trace, start_api_trace
 from backend.execution_router import AdaptiveExecutionRouter
 from backend.pre_trade_gate import PreTradeGate
 from backend.replay_benchmark import ReplayBenchmarkEngine
@@ -39,8 +39,10 @@ AUDIT_LOG_PATH = DATA_DIR / "audit_log.json"
 @dataclass
 class PendingApprovalContext:
     alert: WebhookAlert
-    quote: ContractQuote
+    recommended_quote: ContractQuote
+    perpetual_quote: ContractQuote
     lots: int
+    perp_lots: int
     max_loss_usd: float | None
     was_thin_book_fallback: bool
 
@@ -88,6 +90,18 @@ def _next_trade_id() -> str:
     return f"SR-{trade_counter}"
 
 
+def _resolve_trade_status(outcome_type: str, route: str) -> TradeStatus:
+    if route == "SKIPPED_NO_CHASE":
+        return "SKIPPED_NO_CHASE"
+    if outcome_type == "FALLBACK_PERP":
+        return "FALLBACK_PERP"
+    if route == "PARTIAL_TAKER":
+        return "PARTIAL_TAKER"
+    if route == "TIMEOUT_TAKER":
+        return "TIMEOUT_TAKER"
+    return "FILLED"
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     _load_persisted_audit_log()
@@ -98,7 +112,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(
     title="Delta Execution Router",
     description="Post-Signal Options Structuring and Microstructure-Aware Routing for Delta Exchange AlgoHub",
-    version="2.0.0",
+    version="2.1.0",
     lifespan=lifespan,
 )
 
@@ -129,9 +143,52 @@ async def get_health() -> dict[str, Any]:
         "service": "delta-execution-router",
         "dry_run_mode": current_config.dry_run_mode,
         "routing_mode": current_config.routing_mode,
+        "approval_mode": current_config.approval_mode,
         "router_model_metrics": execution_router._bundle.get("metrics", {}),
         "open_session_positions": delta_client.simulated_positions,
         "delta_api": delta_status,
+    }
+
+
+@app.get("/api/live-market/{symbol}")
+async def get_live_market(symbol: str, side: str = "buy") -> dict[str, Any]:
+    start_api_trace()
+    clean_sym = symbol.strip().upper()
+    if clean_sym in ("BTC", "ETH", "SOL"):
+        clean_sym = f"{clean_sym}USD"
+    norm_side = "sell" if side.lower() in ("sell", "short") else "buy"
+    universe = await delta_client.get_market_universe(clean_sym, norm_side)
+    p = universe.perpetual
+
+    def _fmt_q(q: ContractQuote) -> dict[str, Any]:
+        mid = max(1e-6, 0.5 * (q.best_bid + q.best_ask))
+        spread_bps = round(((q.best_ask - q.best_bid) / max(mid, q.spot_price)) * 1e4, 2)
+        return {
+            "symbol": q.symbol,
+            "category": q.category,
+            "product_id": q.product_id,
+            "mark_price": q.mark_price,
+            "best_bid": q.best_bid,
+            "best_ask": q.best_ask,
+            "spread_bps": spread_bps,
+            "book_depth_usd": q.book_depth_usd,
+            "iv_pct": round(q.iv_decimal * 100.0, 1) if q.iv_decimal > 0 else None,
+            "delta": q.delta,
+            "theta_daily": q.theta_daily,
+            "vega": q.vega,
+        }
+
+    return {
+        "symbol": universe.symbol,
+        "spot_price": round(universe.spot_price, 2),
+        "realized_vol_pct": round(universe.realized_vol_decimal * 100.0, 1),
+        "atm_iv_pct": round(universe.atm_iv_decimal * 100.0, 1),
+        "iv_rank_pct": universe.iv_rank_pct,
+        "data_source": universe.data_source,
+        "perpetual": _fmt_q(p),
+        "spreads": [_fmt_q(s) for s in universe.spreads],
+        "outrights": [_fmt_q(o) for o in universe.outrights],
+        "api_trace": [t.model_dump() for t in get_api_trace()],
     }
 
 
@@ -177,11 +234,8 @@ async def get_replay_benchmark(timeout_sec: float | None = None) -> ReplayBenchm
 
 @app.post("/webhook/tradingview", response_model=ExecutionAuditCard)
 async def handle_tradingview_webhook(alert: WebhookAlert) -> ExecutionAuditCard:
+    start_api_trace()
     t_start = time.perf_counter()
-    # Allow stage demo preset buttons 4 (breakout) and 5 (manual_approval) to run seamlessly right after Scenario 1 & 2
-    if alert.scenario_hint in ("breakout", "manual_approval"):
-        delta_client.simulated_positions.pop(alert.symbol, None)
-
     trade_id = _next_trade_id()
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     sig_summary = IncomingSignalSummary(
@@ -209,9 +263,11 @@ async def handle_tradingview_webhook(alert: WebhookAlert) -> ExecutionAuditCard:
                 order_type_sent="none",
                 timeout_sec=current_config.maker_timeout_sec,
                 execution_venue="blocked_pre_trade",
-                market_baseline_bps=10.4,
+                market_baseline_bps=8.5,
+                lifecycle_steps=[f"Pre-Trade Gate blocked signal: {gate_result.reason}"],
                 notes=gate_result.reason,
             ),
+            api_trace=get_api_trace(),
             latency_ms=round((time.perf_counter() - t_start) * 1000.0, 2),
         )
         audit_cards.insert(0, card)
@@ -219,11 +275,7 @@ async def handle_tradingview_webhook(alert: WebhookAlert) -> ExecutionAuditCard:
         return card
 
     # Stage 2: Hero Model #1 — Payoff & IV-Regime Structure Selector
-    universe = await delta_client.get_market_universe(
-        symbol=alert.symbol,
-        side=alert.side,
-        scenario_hint=alert.scenario_hint,
-    )
+    universe = await delta_client.get_market_universe(symbol=alert.symbol, side=alert.side)
     selection = structure_selector.select(
         alert=alert,
         universe=universe,
@@ -231,27 +283,32 @@ async def handle_tradingview_webhook(alert: WebhookAlert) -> ExecutionAuditCard:
         effective_risk_usd=effective_risk_usd,
     )
 
-    # 1-Click Manual Approval Pause (when fallback_policy == "manual_approval" and thin book or low confidence)
-    if selection.outcome_type == "PENDING_APPROVAL":
+    # Level 3 Control: Suggest-First or Low-Confidence / Thin-Book Manual Confirmation Pause
+    if selection.outcome_type in ("SUGGESTED", "PENDING_APPROVAL"):
         was_thin = not any(
             c.contract_type in ("native_spread", "outright_option") and c.status != "REJECTED"
             for c in selection.evaluations
         )
         pending_approvals[trade_id] = PendingApprovalContext(
             alert=alert,
-            quote=selection.selected_quote,
+            recommended_quote=selection.selected_quote,
+            perpetual_quote=selection.perpetual_quote,
             lots=selection.lots,
+            perp_lots=selection.perp_lots,
             max_loss_usd=selection.max_loss_usd,
             was_thin_book_fallback=was_thin,
         )
+        paused_status: TradeStatus = "SUGGESTED" if selection.outcome_type == "SUGGESTED" else "PENDING_APPROVAL"
         card = ExecutionAuditCard(
             trade_id=trade_id,
             created_at=now_iso,
             routing_mode=current_config.routing_mode,
-            status="PENDING_APPROVAL",
+            status=paused_status,
             incoming_signal=sig_summary,
             pre_trade_check=gate_result,
             iv_rank_pct=universe.iv_rank_pct,
+            realized_vol_pct=round(universe.realized_vol_decimal * 100.0, 1),
+            atm_iv_pct=round(universe.atm_iv_decimal * 100.0, 1),
             spot_price=round(universe.spot_price, 2),
             selected_contract=selection.selected_quote.symbol,
             selected_type=selection.selected_quote.category,  # type: ignore[arg-type]
@@ -263,14 +320,19 @@ async def handle_tradingview_webhook(alert: WebhookAlert) -> ExecutionAuditCard:
             candidates_evaluated=selection.evaluations,
             execution=ExecutionDetails(
                 route="PENDING",
-                order_type_sent="awaiting_user_approval",
+                order_type_sent="awaiting_trader_confirmation",
                 best_bid=selection.selected_quote.best_bid,
                 best_ask=selection.selected_quote.best_ask,
                 timeout_sec=current_config.maker_timeout_sec,
-                execution_venue="human_in_the_loop_gate",
-                market_baseline_bps=10.4,
-                notes="Awaiting 1-Click Manual Approval from trader dashboard.",
+                requested_lots=selection.lots,
+                execution_venue="trader_confirmation_gate",
+                market_baseline_bps=8.5,
+                lifecycle_steps=[
+                    f"Paused before order placement ({paused_status}): confirm {selection.selected_quote.symbol} or override to {selection.perpetual_quote.symbol}."
+                ],
+                notes="Awaiting trader confirmation or Perpetual override.",
             ),
+            api_trace=get_api_trace(),
             latency_ms=round((time.perf_counter() - t_start) * 1000.0, 2),
         )
         audit_cards.insert(0, card)
@@ -287,21 +349,19 @@ async def handle_tradingview_webhook(alert: WebhookAlert) -> ExecutionAuditCard:
         force_market=force_mkt,
     )
 
-    if selection.outcome_type == "FALLBACK_PERP":
-        final_status: TradeStatus = "FALLBACK_PERP"
-    elif exec_details.route == "TIMEOUT_TAKER":
-        final_status = "TIMEOUT_TAKER"
-    else:
-        final_status = "FILLED"
+    final_status = _resolve_trade_status(selection.outcome_type, exec_details.route)
 
-    risk_reserved = selection.max_loss_usd if selection.max_loss_usd is not None else min(effective_risk_usd, 25.0)
-    delta_client.record_executed_exposure(
-        symbol=alert.symbol,
-        side=alert.side,
-        contract=selection.selected_quote.symbol,
-        lots=selection.lots,
-        risk_usd=risk_reserved,
-    )
+    # Record fallback session exposure whenever order wasn't booked live on Delta Testnet (dry-run or IP whitelist fallback)
+    total_filled = exec_details.maker_filled_lots + exec_details.taker_converted_lots
+    if exec_details.execution_venue != "delta_testnet_v2_live" and total_filled > 0:
+        risk_reserved = selection.max_loss_usd if selection.max_loss_usd is not None else min(effective_risk_usd, 25.0)
+        delta_client.record_executed_exposure(
+            symbol=alert.symbol,
+            side=alert.side,
+            contract=selection.selected_quote.symbol,
+            lots=total_filled,
+            risk_usd=risk_reserved,
+        )
 
     card = ExecutionAuditCard(
         trade_id=trade_id,
@@ -311,6 +371,8 @@ async def handle_tradingview_webhook(alert: WebhookAlert) -> ExecutionAuditCard:
         incoming_signal=sig_summary,
         pre_trade_check=gate_result,
         iv_rank_pct=universe.iv_rank_pct,
+        realized_vol_pct=round(universe.realized_vol_decimal * 100.0, 1),
+        atm_iv_pct=round(universe.atm_iv_decimal * 100.0, 1),
         spot_price=round(universe.spot_price, 2),
         selected_contract=selection.selected_quote.symbol,
         selected_type=selection.selected_quote.category,  # type: ignore[arg-type]
@@ -321,6 +383,7 @@ async def handle_tradingview_webhook(alert: WebhookAlert) -> ExecutionAuditCard:
         selection_rationale=selection.rationale,
         candidates_evaluated=selection.evaluations,
         execution=exec_details,
+        api_trace=get_api_trace(),
         latency_ms=round((time.perf_counter() - t_start) * 1000.0, 2),
     )
     audit_cards.insert(0, card)
@@ -330,49 +393,77 @@ async def handle_tradingview_webhook(alert: WebhookAlert) -> ExecutionAuditCard:
 
 @app.post("/api/audit-log/{trade_id}/approval", response_model=ExecutionAuditCard)
 async def resolve_manual_approval(trade_id: str, body: ManualApprovalAction) -> ExecutionAuditCard:
+    start_api_trace()
     target_idx = next((i for i, c in enumerate(audit_cards) if c.trade_id == trade_id), None)
     if target_idx is None:
         raise HTTPException(status_code=404, detail=f"Trade {trade_id} not found")
 
     card = audit_cards[target_idx]
-    if card.status != "PENDING_APPROVAL":
-        raise HTTPException(status_code=400, detail=f"Trade {trade_id} is not awaiting approval (status={card.status})")
+    if card.status not in ("PENDING_APPROVAL", "SUGGESTED"):
+        raise HTTPException(status_code=400, detail=f"Trade {trade_id} is not awaiting confirmation (status={card.status})")
 
     ctx = pending_approvals.pop(trade_id, None)
     if body.action == "reject" or ctx is None:
-        card.status = "REJECTED_BY_USER"
+        card.status = "CANCELLED_BY_USER"
         card.execution.route = "NONE"
-        card.execution.order_type_sent = "cancelled_by_user"
-        card.execution.notes = "Rejected by trader via 1-Click Manual Approval."
+        card.execution.order_type_sent = "cancelled_by_trader"
+        card.execution.lifecycle_steps.append("Trader dismissed recommendation; zero orders sent to Delta.")
+        card.execution.notes = "Cancelled by trader before execution."
         audit_cards[target_idx] = card
         _persist_audit_log()
         return card
 
     t0 = time.perf_counter()
+    if body.action == "override_perpetual":
+        exec_quote = ctx.perpetual_quote
+        exec_lots = ctx.perp_lots
+        card.selected_contract = exec_quote.symbol
+        card.selected_type = "perpetual"
+        card.selected_product_id = exec_quote.product_id
+        card.lots = exec_lots
+        card.max_loss_usd = None
+        card.vega_reduction_pct = None
+        card.selection_rationale = (
+            f"[Trader Override] Overrode recommendation to plain Perpetual {exec_quote.symbol} ({exec_lots} lots); "
+            f"routed via Model #2 for Maker/Taker optimization."
+        )
+        for ev in card.candidates_evaluated:
+            if ev.contract_type == "perpetual":
+                ev.status = "SELECTED"
+                ev.reason = "Selected via trader override to plain Perpetual."
+            elif ev.status == "SELECTED":
+                ev.status = "REJECTED"
+                ev.reason = "Overridden by trader in favor of plain Perpetual."
+        outcome_tag = "SELECTED"
+    else:
+        exec_quote = ctx.recommended_quote
+        exec_lots = ctx.lots
+        outcome_tag = "FALLBACK_PERP" if ctx.was_thin_book_fallback else "SELECTED"
+
     exec_details = await execution_router.route_and_execute(
-        quote=ctx.quote,
+        quote=exec_quote,
         alert=ctx.alert,
-        lots=ctx.lots,
+        lots=exec_lots,
         config=current_config,
         force_market=False,
     )
-    exec_details.notes = f"[Approved by Trader] {exec_details.notes}"
+    prefix = "[Trader Override → Perpetual] " if body.action == "override_perpetual" else "[Trader Confirmed] "
+    exec_details.notes = f"{prefix}{exec_details.notes}"
     card.execution = exec_details
-    if ctx.was_thin_book_fallback:
-        card.status = "FALLBACK_PERP"
-    elif exec_details.route == "TIMEOUT_TAKER":
-        card.status = "TIMEOUT_TAKER"
-    else:
-        card.status = "FILLED"
+    card.status = _resolve_trade_status(outcome_tag, exec_details.route)
+    card.api_trace = card.api_trace + get_api_trace()
     card.latency_ms = round(card.latency_ms + (time.perf_counter() - t0) * 1000.0, 2)
 
-    delta_client.record_executed_exposure(
-        symbol=ctx.alert.symbol,
-        side=ctx.alert.side,
-        contract=ctx.quote.symbol,
-        lots=ctx.lots,
-        risk_usd=ctx.max_loss_usd or 20.0,
-    )
+    total_filled = exec_details.maker_filled_lots + exec_details.taker_converted_lots
+    if exec_details.execution_venue != "delta_testnet_v2_live" and total_filled > 0:
+        delta_client.record_executed_exposure(
+            symbol=ctx.alert.symbol,
+            side=ctx.alert.side,
+            contract=exec_quote.symbol,
+            lots=total_filled,
+            risk_usd=card.max_loss_usd or 20.0,
+        )
+
     audit_cards[target_idx] = card
     _persist_audit_log()
     return card

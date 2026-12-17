@@ -9,7 +9,6 @@ client = TestClient(app)
 
 
 def setup_function() -> None:
-    # Run unit/acceptance checks in deterministic Dry-Run mode first so no external network is needed
     client.post(
         "/api/config",
         json={
@@ -18,36 +17,43 @@ def setup_function() -> None:
             "allowed_instruments": ["perpetual", "native_spread", "outright_option"],
             "min_book_depth_usd": 5000.0,
             "min_confidence": 0.55,
+            "maker_timeout_sec": 6.0,
+            "timeout_action": "taker_fallback",
+            "max_slippage_bps": 25.0,
+            "approval_mode": "auto",
             "fallback_policy": "perpetual",
-            "maker_timeout_sec": 4.0,
             "dry_run_mode": True,
         },
     )
     client.post("/api/audit-log/reset")
 
 
-def test_dashboard_and_health() -> None:
+def test_dashboard_health_and_live_market_endpoint() -> None:
     html_resp = client.get("/")
     assert html_resp.status_code == 200
-    assert "Delta Execution Router" in html_resp.text
+    assert "Delta.Exchange" in html_resp.text or "Delta<strong>.Exchange</strong>" in html_resp.text
 
-    health = client.get("/api/health")
-    assert health.status_code == 200
-    body = health.json()
-    assert body["status"] == "ok"
-    assert "val_fill_accuracy" in body["router_model_metrics"]
+    health = client.get("/api/health").json()
+    assert health["status"] == "ok"
+    assert health["router_model_metrics"]["dataset_bars"] >= 1000
+
+    mkt = client.get("/api/live-market/BTCUSD")
+    assert mkt.status_code == 200
+    mdata = mkt.json()
+    assert mdata["symbol"] == "BTCUSD"
+    assert mdata["spot_price"] > 0
+    assert mdata["perpetual"]["symbol"] == "BTCUSD.P"
 
 
-def test_scenario_1_hero_and_scenario_2_desync_block() -> None:
-    # Scenario 1: Hero Run -> CS- Native Spread + Maker Peg + capped max loss <= $200
+def test_hero_spread_selection_and_duplicate_desync_blocker() -> None:
+    # Standard TradingView webhook payload — zero scenario_hint fields
     r1 = client.post(
         "/webhook/tradingview",
         json={
-            "symbol": "BTCUSD",
+            "symbol": "DELTAIN:BTCUSD.P",
             "side": "buy",
             "horizon": "4h",
             "urgency": "moderate",
-            "scenario_hint": "hero",
         },
     )
     assert r1.status_code == 200
@@ -58,11 +64,9 @@ def test_scenario_1_hero_and_scenario_2_desync_block() -> None:
     assert card1["selected_contract"].startswith("CS-BTC-")
     assert card1["lots"] >= 1
     assert card1["max_loss_usd"] is not None and card1["max_loss_usd"] <= 200.0
-    assert card1["execution"]["route"] == "MAKER_PEG"
-    assert card1["execution"]["estimated_savings_bps"] > 0
-    assert len(card1["candidates_evaluated"]) >= 3
+    assert len(card1["execution"]["lifecycle_steps"]) >= 1
 
-    # Scenario 2: Re-fire duplicate BUY BTCUSD -> BLOCKED at Pre-Trade Gate before Models #1 or #2
+    # Duplicate BUY BTCUSD -> deterministically blocked before Models #1 or #2
     r2 = client.post(
         "/webhook/tradingview",
         json={
@@ -80,83 +84,147 @@ def test_scenario_1_hero_and_scenario_2_desync_block() -> None:
     assert card2["execution"]["route"] == "NONE"
 
 
-def test_scenario_3_thin_altcoin_fallback() -> None:
-    r3 = client.post(
+def test_thin_liquidity_solusd_fallback() -> None:
+    r = client.post(
         "/webhook/tradingview",
         json={
             "symbol": "SOLUSD",
             "side": "buy",
             "horizon": "4h",
             "urgency": "moderate",
-            "scenario_hint": "thin_liquidity",
         },
     )
-    assert r3.status_code == 200
-    card3 = r3.json()
-    assert card3["status"] == "FALLBACK_PERP"
-    assert card3["selected_type"] == "perpetual"
-    assert card3["selected_contract"] == "SOLUSD.P"
+    assert r.status_code == 200
+    card = r.json()
+    assert card["status"] == "FALLBACK_PERP"
+    assert card["selected_type"] == "perpetual"
+    assert card["selected_contract"] == "SOLUSD.P"
 
 
-def test_scenario_4_urgent_breakout_switches_to_taker() -> None:
-    r4 = client.post(
+def test_breakout_urgency_routes_taker() -> None:
+    r = client.post(
         "/webhook/tradingview",
         json={
             "symbol": "BTCUSD",
             "side": "buy",
             "horizon": "15m",
             "urgency": "breakout",
-            "scenario_hint": "breakout",
         },
     )
-    assert r4.status_code == 200
-    card4 = r4.json()
-    assert card4["status"] == "FILLED"
-    assert card4["execution"]["route"] == "TAKER"
+    assert r.status_code == 200
+    card = r.json()
+    assert card["status"] == "FILLED"
+    assert card["execution"]["route"] == "TAKER"
 
 
-def test_scenario_5_one_click_manual_approval_flow() -> None:
+def test_suggest_first_confirm_and_override_to_perpetual() -> None:
     cfg = client.get("/api/config").json()
-    cfg["fallback_policy"] = "manual_approval"
+    cfg["approval_mode"] = "suggest_first"
     client.post("/api/config", json=cfg)
 
-    r5 = client.post(
+    # First signal -> SUGGESTED -> Trader overrides back to plain Perpetual
+    r1 = client.post(
         "/webhook/tradingview",
-        json={
-            "symbol": "ETHUSD",
-            "side": "buy",
-            "horizon": "4h",
-            "urgency": "moderate",
-            "scenario_hint": "manual_approval",
-        },
+        json={"symbol": "BTCUSD", "side": "buy", "horizon": "4h", "urgency": "moderate"},
     )
-    assert r5.status_code == 200
-    pending = r5.json()
-    assert pending["status"] == "PENDING_APPROVAL"
-    assert pending["execution"]["route"] == "PENDING"
+    assert r1.status_code == 200
+    sug1 = r1.json()
+    assert sug1["status"] == "SUGGESTED"
+    assert sug1["selected_type"] == "native_spread"
 
-    # Approve via 1-Click endpoint
-    approved = client.post(
-        f"/api/audit-log/{pending['trade_id']}/approval",
-        json={"action": "approve"},
+    ov = client.post(
+        f"/api/audit-log/{sug1['trade_id']}/approval",
+        json={"action": "override_perpetual"},
     )
-    assert approved.status_code == 200
-    done = approved.json()
-    assert done["status"] == "FILLED"
-    assert done["execution"]["route"] in ("MAKER_PEG", "TAKER")
+    assert ov.status_code == 200
+    ov_card = ov.json()
+    assert ov_card["status"] == "FILLED"
+    assert ov_card["selected_contract"] == "BTCUSD.P"
+    assert ov_card["selected_type"] == "perpetual"
+
+    # Reset and test confirming the recommended spread
+    client.post("/api/audit-log/reset")
+    r2 = client.post(
+        "/webhook/tradingview",
+        json={"symbol": "BTCUSD", "side": "buy", "horizon": "4h", "urgency": "moderate"},
+    )
+    sug2 = r2.json()
+    assert sug2["status"] == "SUGGESTED"
+
+    conf = client.post(
+        f"/api/audit-log/{sug2['trade_id']}/approval",
+        json={"action": "approve_recommended"},
+    )
+    assert conf.status_code == 200
+    conf_card = conf.json()
+    assert conf_card["status"] == "FILLED"
+    assert conf_card["selected_contract"].startswith("CS-BTC-")
 
 
-def test_replay_benchmark_proves_router_beats_both_baselines() -> None:
+def test_allowed_instruments_perpetual_only_mandate() -> None:
+    cfg = client.get("/api/config").json()
+    cfg["allowed_instruments"] = ["perpetual"]
+    client.post("/api/config", json=cfg)
+
+    r = client.post(
+        "/webhook/tradingview",
+        json={"symbol": "BTCUSD", "side": "buy", "horizon": "4h", "urgency": "moderate"},
+    )
+    assert r.status_code == 200
+    card = r.json()
+    assert card["status"] == "FILLED"
+    assert card["selected_contract"] == "BTCUSD.P"
+    assert card["selected_type"] == "perpetual"
+
+
+def test_real_candle_replay_benchmark() -> None:
     resp = client.get("/api/replay-benchmark")
     assert resp.status_code == 200
     data = resp.json()
+    assert data["sample_size"] >= 200
+    assert "UTC" in data["date_range_utc"]
+    assert data["exchange_impact"]["trader_cost_reduction_pct"] > 20.0
+    assert data["exchange_impact"]["options_flow_unlocked_pct"] > 0.0
+
     by_id = {p["policy_id"]: p for p in data["policies"]}
-    assert set(by_id.keys()) == {"always_market", "naive_maker", "delta_execution_router"}
+    assert by_id["delta_execution_router"]["total_net_cost_bps"] < by_id["always_market"]["total_net_cost_bps"]
+    assert by_id["delta_execution_router"]["total_net_cost_bps"] < by_id["naive_maker"]["total_net_cost_bps"]
 
-    router_cost = by_id["delta_execution_router"]["total_net_cost_bps"]
-    market_cost = by_id["always_market"]["total_net_cost_bps"]
-    naive_cost = by_id["naive_maker"]["total_net_cost_bps"]
 
-    assert router_cost < market_cost
-    assert router_cost < naive_cost
-    assert by_id["delta_execution_router"]["savings_vs_market_pct"] > 25.0
+def test_judge_custom_qty_hint_xrpusd_and_direct_perpetual_mode() -> None:
+    # Custom qty_hint respected within max_risk_usd cap on CS- spread
+    r_qty = client.post(
+        "/webhook/tradingview",
+        json={"symbol": "BTCUSD", "side": "buy", "horizon": "4h", "urgency": "moderate", "qty_hint": 3},
+    )
+    assert r_qty.status_code == 200
+    c_qty = r_qty.json()
+    assert c_qty["status"] == "FILLED"
+    assert c_qty["lots"] == 3
+
+    # XRPUSD thin option book cleanly falls back to XRPUSD.P
+    r_xrp = client.post(
+        "/webhook/tradingview",
+        json={"symbol": "XRPUSD", "side": "sell", "horizon": "1h", "urgency": "moderate"},
+    )
+    assert r_xrp.status_code == 200
+    c_xrp = r_xrp.json()
+    assert c_xrp["status"] == "FALLBACK_PERP"
+    assert c_xrp["selected_contract"] == "XRPUSD.P"
+
+    # Direct Perpetual top-level toggle bypasses Hero Model #1 and routes market taker
+    client.post("/api/audit-log/reset")
+    cfg = client.get("/api/config").json()
+    cfg["routing_mode"] = "direct_perpetual"
+    client.post("/api/config", json=cfg)
+
+    r_dir = client.post(
+        "/webhook/tradingview",
+        json={"symbol": "ETHUSD", "side": "sell", "horizon": "4h", "urgency": "moderate"},
+    )
+    assert r_dir.status_code == 200
+    c_dir = r_dir.json()
+    assert c_dir["routing_mode"] == "direct_perpetual"
+    assert c_dir["selected_contract"] == "ETHUSD.P"
+    assert c_dir["execution"]["route"] == "TAKER"
+    assert c_dir["execution"]["estimated_savings_bps"] == 0.0

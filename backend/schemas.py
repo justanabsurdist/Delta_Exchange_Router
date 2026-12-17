@@ -215,10 +215,19 @@ class PolicyCostBreakdown(BaseModel):
     summary: str
 
 
+class ExchangeImpactMetrics(BaseModel):
+    options_flow_unlocked_pct: float
+    trader_cost_reduction_pct: float
+    maker_liquidity_share_pct: float
+    roundtrip_margin_saved_100x_pct: float
+    headline: str
+
+
 class ReplayBenchmarkResponse(BaseModel):
     sample_size: int
     dataset_source: str
     date_range_utc: str
     leverage_reference: str
     policies: list[PolicyCostBreakdown]
+    exchange_impact: ExchangeImpactMetrics
     methodology_note: str

@@ -3,405 +3,530 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Delta Execution Router — AlgoHub Post-Signal Structuring & Routing</title>
+  <title>Delta Exchange · AlgoHub — Execution Router</title>
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <!-- Institutional Top Bar -->
-  <header class="topbar">
-    <div class="topbar-brand">
-      <div class="brand-mark">
-        <span class="delta-tri">▲</span>
-        <span class="brand-name">DELTA EXCHANGE</span>
+  <!-- Authentic Delta Exchange Top Navigation -->
+  <header class="delta-nav">
+    <div class="nav-left">
+      <div class="delta-logo" aria-label="Delta Exchange">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <polygon points="3,4 12,12 3,20" fill="#F26624" />
+          <polygon points="12,12 21,6 21,18" fill="#26A65B" />
+          <polygon points="3,20 12,12 16,16" fill="#D94E14" opacity="0.85" />
+        </svg>
+        <span class="logo-text">Delta<strong>.Exchange</strong></span>
       </div>
-      <span class="brand-sep">/</span>
-      <span class="brand-module">AlgoHub</span>
-      <span class="brand-sep">›</span>
-      <span class="brand-feature">Trading Bot — Execution Router</span>
+      <div class="nav-crumb">
+        <span class="crumb-muted">AlgoHub</span>
+        <span class="crumb-sep">›</span>
+        <span class="crumb-active">Trading Bot</span>
+        <span class="env-badge" id="envBadge">TESTNET</span>
+      </div>
     </div>
 
-    <div class="topbar-telemetry">
-      <div class="telemetry-pill" id="apiStatusPill" title="Delta Exchange v2 REST Connectivity">
-        <span class="status-dot" id="apiStatusDot"></span>
-        <span id="apiStatusText">Connecting Delta v2…</span>
+    <nav class="nav-tabs" role="tablist" aria-label="Workspace Views">
+      <button type="button" class="nav-tab active" data-tab="terminal" role="tab" aria-selected="true">
+        Router Terminal
+      </button>
+      <button type="button" class="nav-tab" data-tab="audit" role="tab" aria-selected="false">
+        Audit &amp; Order Log <span class="tab-count" id="navLogCount">0</span>
+      </button>
+      <button type="button" class="nav-tab" data-tab="market" role="tab" aria-selected="false">
+        Market &amp; Cost Proof
+      </button>
+    </nav>
+
+    <div class="nav-right">
+      <div class="live-telemetry">
+        <span class="dot" id="apiDot"></span>
+        <span id="apiLabel">Connecting…</span>
+        <span class="tel-sep">·</span>
+        <span class="mono">BTC <strong id="hdrBtcSpot">—</strong></span>
+        <span class="tel-sep">·</span>
+        <span class="mono">Margin <strong id="hdrFreeMargin">—</strong></span>
       </div>
-      <div class="telemetry-pill mono" id="spotWalletPill">
-        BTC Spot: <strong id="btcSpotVal">—</strong> &nbsp;|&nbsp; Free Margin: <strong id="walletMarginVal">—</strong>
-      </div>
-      <button class="btn-reset" id="resetDemoBtn" title="Clear audit feed, session locks, and resting Testnet demo orders">
-        ↺ Reset Demo State
+      <button type="button" class="btn-ghost" id="resetAccountBtn" title="Clear log and cancel/flatten Testnet demo positions">
+        Reset Account
       </button>
     </div>
   </header>
 
-  <!-- Main Institutional Grid -->
-  <main class="workspace-grid">
-    <!-- LEFT PANEL: Panel 1 — Opt-In Toggle & Deterministic Guardrails -->
-    <aside class="panel config-sidebar">
-      <div class="panel-header">
-        <div>
-          <span class="panel-eyebrow">STEP 0 • TRADER BOUNDARIES</span>
-          <h2 class="panel-title">Routing Mode &amp; Guardrails</h2>
-        </div>
-        <span class="save-indicator" id="configSaveBadge">Active</span>
-      </div>
-
-      <!-- Opt-In Mode Toggle -->
-      <div class="control-group">
-        <label class="control-label">Webhook Routing Mode (Opt-In)</label>
-        <div class="segmented-toggle" role="group" aria-label="Webhook Routing Mode">
-          <button type="button" class="seg-btn active" data-mode="execution_router" id="modeRouterBtn">
-            Execution Router
-          </button>
-          <button type="button" class="seg-btn" data-mode="direct_perpetual" id="modeDirectBtn">
-            Direct Perpetual
-          </button>
-        </div>
-        <p class="control-help" id="modeHelpText">
-          Intercepts TradingView intent → Pre-Trade Gate → IV Structure Selector → Adaptive Maker/Taker Router.
-        </p>
-      </div>
-
-      <!-- Execution Venue Switch -->
-      <div class="control-group">
-        <label class="control-label">Order Execution Venue</label>
-        <div class="segmented-toggle compact">
-          <button type="button" class="seg-btn active" id="venueLiveBtn">
-            Live Delta Testnet
-          </button>
-          <button type="button" class="seg-btn" id="venueDryRunBtn">
-            Dry-Run Simulation
-          </button>
-        </div>
-      </div>
-
-      <hr class="divider" />
-
-      <div class="control-row-2col">
-        <div class="control-group">
-          <label class="control-label" for="maxRiskInput">Max Risk / Trade ($)</label>
-          <input type="number" id="maxRiskInput" class="input-mono" min="5" max="25000" step="10" value="200" />
-        </div>
-        <div class="control-group">
-          <label class="control-label" for="makerTimeoutInput">Maker Timeout τ (s)</label>
-          <input type="number" id="makerTimeoutInput" class="input-mono" min="0.5" max="25" step="0.5" value="4.0" />
-        </div>
-      </div>
-
-      <div class="control-row-2col">
-        <div class="control-group">
-          <label class="control-label" for="minDepthInput">Min L2 Depth ($)</label>
-          <input type="number" id="minDepthInput" class="input-mono" min="0" max="100000" step="500" value="5000" />
-        </div>
-        <div class="control-group">
-          <label class="control-label" for="minConfInput">Min Confidence</label>
-          <input type="number" id="minConfInput" class="input-mono" min="0.10" max="0.99" step="0.05" value="0.55" />
-        </div>
-      </div>
-
-      <div class="control-group">
-        <label class="control-label">Allowed Instrument Structures</label>
-        <div class="checkbox-stack">
-          <label class="check-row">
-            <input type="checkbox" id="allowSpread" value="native_spread" checked />
-            <span><strong>Native Spreads (CS-/PS-)</strong> <em>Atomic 1-leg fee</em></span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" id="allowOutright" value="outright_option" checked />
-            <span><strong>Outright Options (C-/P-)</strong> <em>Convex payoff</em></span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" id="allowPerp" value="perpetual" checked />
-            <span><strong>Perpetual Futures (.P)</strong> <em>Linear fallback</em></span>
-          </label>
-        </div>
-      </div>
-
-      <div class="control-group">
-        <label class="control-label" for="fallbackPolicySelect">Thin-Book / Low-Conf Fallback</label>
-        <select id="fallbackPolicySelect" class="select-input">
-          <option value="perpetual">Auto-Fallback to Liquid Perpetual</option>
-          <option value="manual_approval">Require 1-Click Manual Approval</option>
-        </select>
-      </div>
-
-      <button type="button" class="btn-primary-outline" id="applyConfigBtn">
-        Apply Guardrail Boundaries
-      </button>
-
-      <!-- Custom Raw TradingView JSON Drawer -->
-      <details class="raw-webhook-drawer">
-        <summary>Custom TradingView Webhook JSON</summary>
-        <div class="drawer-body">
-          <div class="control-row-2col">
+  <!-- Main Content Shell -->
+  <main class="shell">
+    <!-- ================================================================ -->
+    <!-- TAB 1: ROUTER TERMINAL                                           -->
+    <!-- ================================================================ -->
+    <section id="tab-terminal" class="tab-view active">
+      <div class="terminal-layout">
+        <!-- LEFT COLUMN: 3-Level Trading Bot Mandate -->
+        <aside class="card mandate-card">
+          <div class="card-head">
             <div>
-              <label class="mini-label" for="customSymbol">Symbol</label>
-              <select id="customSymbol" class="select-input compact">
-                <option value="BTCUSD">BTCUSD</option>
-                <option value="ETHUSD">ETHUSD</option>
-                <option value="SOLUSD">SOLUSD</option>
-              </select>
+              <h2 class="card-title">Trading Bot Mandate</h2>
+              <p class="card-sub">Opt-in boundaries — router optimizes strictly inside your rules.</p>
             </div>
-            <div>
-              <label class="mini-label" for="customSide">Directional Intent</label>
-              <select id="customSide" class="select-input compact">
-                <option value="buy">BUY (Bullish)</option>
-                <option value="sell">SELL (Bearish)</option>
+            <span class="save-pill" id="saveStatus">Saved</span>
+          </div>
+
+          <!-- Level 1: Top-Level Routing Mode -->
+          <div class="mandate-block">
+            <div class="block-label">1. Routing Mode</div>
+            <div class="seg-control" id="routingModeGroup">
+              <button type="button" class="seg-opt active" data-mode="execution_router" id="modeRouterBtn">
+                Execution Router
+              </button>
+              <button type="button" class="seg-opt" data-mode="direct_perpetual" id="modeDirectBtn">
+                Direct Perpetual
+              </button>
+            </div>
+            <p class="hint-text" id="routingModeHint">
+              Structures options/spreads under live IV and routes Maker/Taker within your risk cap.
+            </p>
+          </div>
+
+          <!-- Level 2: Risk & Allowed Structures -->
+          <div class="mandate-block">
+            <div class="block-label">2. Risk &amp; Structure Mandate</div>
+            <div class="field-grid-2">
+              <div class="field">
+                <label for="maxRiskInput">Max Loss / Trade ($)</label>
+                <input type="number" id="maxRiskInput" class="input mono" min="5" max="25000" step="10" value="200" />
+              </div>
+              <div class="field">
+                <label for="minDepthInput">Min Option Depth ($)</label>
+                <input type="number" id="minDepthInput" class="input mono" min="0" max="100000" step="500" value="5000" />
+              </div>
+            </div>
+
+            <div class="field" style="margin-top: 10px;">
+              <label>Allowed Instruments</label>
+              <div class="chip-toggles" id="allowedInstrumentsGroup">
+                <button type="button" class="chip-toggle active" data-inst="native_spread">CS-/PS- Spreads</button>
+                <button type="button" class="chip-toggle active" data-inst="outright_option">Outright Options</button>
+                <button type="button" class="chip-toggle active" data-inst="perpetual">Perpetuals (.P)</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Level 3a: Timeout τ & No-Chase Guardrail -->
+          <div class="mandate-block">
+            <div class="block-label">3. Timeout τ &amp; No-Chase Rule</div>
+            <div class="field-grid-2">
+              <div class="field">
+                <label for="timeoutSecInput">Maker Timeout τ (s)</label>
+                <input type="number" id="timeoutSecInput" class="input mono" min="1" max="30" step="1" value="6" />
+              </div>
+              <div class="field">
+                <label for="maxSlippageInput">Max Drift Cap (bps)</label>
+                <input type="number" id="maxSlippageInput" class="input mono" min="1" max="200" step="5" value="25" />
+              </div>
+            </div>
+            <div class="field" style="margin-top: 10px;">
+              <label for="timeoutActionSelect">When τ Expires Unfilled</label>
+              <select id="timeoutActionSelect" class="select">
+                <option value="taker_fallback">Cancel Remainder → Cross Spread (Taker)</option>
+                <option value="cancel_only">Strict Maker-Only → Pull Order &amp; Skip</option>
               </select>
             </div>
           </div>
-          <div class="control-row-2col">
-            <div>
-              <label class="mini-label" for="customHorizon">Horizon</label>
-              <select id="customHorizon" class="select-input compact">
-                <option value="15m">15m</option>
-                <option value="1h">1h</option>
-                <option value="4h" selected>4h</option>
-                <option value="1d">1d</option>
-              </select>
+
+          <!-- Level 3b: Execution Autonomy & Venue -->
+          <div class="mandate-block last">
+            <div class="block-label">4. Autonomy &amp; Execution Venue</div>
+            <div class="seg-control compact" id="approvalModeGroup">
+              <button type="button" class="seg-opt active" data-approval="auto" id="autonomyAutoBtn">
+                Auto-Route
+              </button>
+              <button type="button" class="seg-opt" data-approval="suggest_first" id="autonomySuggestBtn">
+                Suggest First
+              </button>
             </div>
-            <div>
-              <label class="mini-label" for="customUrgency">Urgency</label>
-              <select id="customUrgency" class="select-input compact">
-                <option value="low">Low</option>
-                <option value="moderate" selected>Moderate</option>
-                <option value="breakout">Breakout</option>
-              </select>
+            <div class="seg-control compact" style="margin-top: 8px;" id="venueGroup">
+              <button type="button" class="seg-opt active" data-dryrun="false" id="venueLiveBtn">
+                Live Delta Testnet
+              </button>
+              <button type="button" class="seg-opt" data-dryrun="true" id="venueDryRunBtn">
+                Dry-Run Venue
+              </button>
             </div>
           </div>
-          <pre class="json-preview mono" id="webhookJsonPreview"></pre>
-          <button type="button" class="btn-fire-custom" id="fireCustomWebhookBtn">
-            POST /webhook/tradingview
-          </button>
-        </div>
-      </details>
-    </aside>
+        </aside>
 
-    <!-- RIGHT WORKSPACE: Panel 2 (Demo Triggers), Panel 3 (Execution Audit Card), Panel 4 (Replay Benchmark) -->
-    <section class="main-column">
-      <!-- PANEL 2: Stage Demo Trigger Bar -->
-      <div class="panel trigger-bar-panel">
-        <div class="trigger-header-row">
+        <!-- RIGHT COLUMN: TradingView Signal Bar + Clean Execution Audit Card -->
+        <div class="terminal-main">
+          <!-- Compact Incoming TradingView Signal Bar -->
+          <div class="card signal-card">
+            <div class="signal-head">
+              <div class="signal-title-row">
+                <span class="signal-tag">TRADINGVIEW WEBHOOK</span>
+                <span class="signal-endpoint mono">POST /webhook/tradingview</span>
+              </div>
+              <div class="preset-pills" aria-label="Quick Fill Signal Presets">
+                <button type="button" class="preset-pill" data-preset="btc_bull">BTC 4h Bullish</button>
+                <button type="button" class="preset-pill" data-preset="btc_dup">Duplicate BTC</button>
+                <button type="button" class="preset-pill" data-preset="sol_thin">SOL Thin-Book</button>
+                <button type="button" class="preset-pill" data-preset="btc_breakout">BTC 15m Breakout</button>
+              </div>
+            </div>
+
+            <div class="signal-form">
+              <div class="sig-field">
+                <label for="sigSymbol">Chart Symbol</label>
+                <select id="sigSymbol" class="select mono">
+                  <option value="BTCUSD">DELTAIN:BTCUSD.P</option>
+                  <option value="ETHUSD">DELTAIN:ETHUSD.P</option>
+                  <option value="SOLUSD">DELTAIN:SOLUSD.P</option>
+                  <option value="XRPUSD">DELTAIN:XRPUSD.P</option>
+                </select>
+              </div>
+              <div class="sig-field">
+                <label for="sigSide">Direction</label>
+                <select id="sigSide" class="select mono">
+                  <option value="buy">BUY (Long)</option>
+                  <option value="sell">SELL (Short)</option>
+                </select>
+              </div>
+              <div class="sig-field">
+                <label for="sigHorizon">Horizon</label>
+                <select id="sigHorizon" class="select mono">
+                  <option value="15m">15m</option>
+                  <option value="1h">1h</option>
+                  <option value="4h" selected>4h</option>
+                  <option value="1d">1d</option>
+                </select>
+              </div>
+              <div class="sig-field">
+                <label for="sigUrgency">Urgency</label>
+                <select id="sigUrgency" class="select mono">
+                  <option value="low">Low</option>
+                  <option value="moderate" selected>Moderate</option>
+                  <option value="breakout">Breakout</option>
+                </select>
+              </div>
+              <div class="sig-field">
+                <label for="sigQtyHint">Qty (Lots)</label>
+                <input type="number" id="sigQtyHint" class="input mono" min="1" max="500" placeholder="Auto" />
+              </div>
+              <button type="button" class="btn-delta-primary" id="fireWebhookBtn" title="Shortcut: Ctrl+Enter">
+                Send Alert
+              </button>
+            </div>
+
+            <details class="payload-toggle">
+              <summary>Preview raw TradingView JSON payload</summary>
+              <pre class="code-box mono" id="rawPayloadPreview"></pre>
+            </details>
+          </div>
+
+          <!-- Hero Centerpiece: Clean Plain-English Execution Audit Card -->
+          <div class="card receipt-card">
+            <div class="receipt-empty" id="receiptEmpty">
+              <div class="empty-icon">◈</div>
+              <h3>Ready for TradingView Alerts</h3>
+              <p>
+                TradingView sends directional intent only (<code>symbol · side · horizon · urgency</code>).
+                Click <strong>Send Alert</strong> above to watch Delta’s backend verify your live account,
+                score real option chains, and route your order with a full audit receipt.
+              </p>
+            </div>
+
+            <div id="receiptBody" class="hidden">
+              <!-- Receipt Header -->
+              <div class="receipt-top">
+                <div class="receipt-id-block">
+                  <span class="mono trade-id" id="recTradeId">SR-1042</span>
+                  <span id="recStatusBadge"></span>
+                  <span class="mono rec-signal" id="recSignalText">BUY BTCUSD · 4h · moderate</span>
+                </div>
+                <div class="receipt-metrics-inline mono">
+                  <span>Order: <strong id="recOrderId">—</strong></span>
+                  <span class="tel-sep">·</span>
+                  <span>Latency: <strong id="recLatency">—</strong></span>
+                </div>
+              </div>
+
+              <!-- Compact 3-Stage Pipeline Visual Stepper -->
+              <div class="pipeline-stepper mono" id="pipelineStepper">
+                <span class="pnode" id="pNode1">01 Gate</span>
+                <span class="pconn"></span>
+                <span class="pnode" id="pNode2">02 Structure</span>
+                <span class="pconn"></span>
+                <span class="pnode" id="pNode3">03 Execution</span>
+              </div>
+
+              <!-- Suggest-First / Manual Confirmation Banner -->
+              <div id="confirmBanner" class="confirm-banner hidden">
+                <div class="confirm-copy">
+                  <div class="confirm-heading">Trader Confirmation Required</div>
+                  <p id="confirmReasonText"></p>
+                </div>
+                <div class="confirm-btns">
+                  <button type="button" class="btn-confirm-rec" id="btnConfirmRec">Confirm Recommended</button>
+                  <button type="button" class="btn-override-perp" id="btnOverridePerp">Override → Plain Perpetual</button>
+                  <button type="button" class="btn-dismiss" id="btnDismissTrade">Cancel</button>
+                </div>
+              </div>
+
+              <!-- 3 Clean Scannable Receipt Steps -->
+              <div class="receipt-steps">
+                <!-- Block 1: Account & Risk Guardrail -->
+                <div class="step-box">
+                  <div class="step-head">
+                    <span class="step-index">01</span>
+                    <span class="step-name">Pre-Trade Account Check</span>
+                    <span id="step1Badge"></span>
+                  </div>
+                  <p class="step-summary" id="step1Reason"></p>
+                  <div class="step-meta mono" id="step1Meta"></div>
+                </div>
+
+                <!-- Block 2: Structure Selection (Hero Model #1) -->
+                <div class="step-box" id="step2Box">
+                  <div class="step-head">
+                    <span class="step-index">02</span>
+                    <span class="step-name">Structure Selection</span>
+                    <span class="mono selected-ticker" id="step2Contract">—</span>
+                  </div>
+                  <p class="step-summary" id="step2Rationale"></p>
+                  <div class="step-meta mono" id="step2Meta"></div>
+                  <ul class="rejected-list" id="step2Rejected"></ul>
+                </div>
+
+                <!-- Block 3: Order Execution & Timeout τ Lifecycle (Model #2) -->
+                <div class="step-box" id="step3Box">
+                  <div class="step-head">
+                    <span class="step-index">03</span>
+                    <span class="step-name">Execution &amp; Timeout τ Lifecycle</span>
+                    <span id="step3RouteBadge"></span>
+                  </div>
+                  <div class="exec-kpis mono" id="step3Kpis"></div>
+                  <ol class="lifecycle-list mono" id="step3Lifecycle"></ol>
+                </div>
+              </div>
+
+              <!-- Collapsed-by-Default Deep Dive Accordion -->
+              <details class="tech-accordion" id="techAccordion">
+                <summary>
+                  <span>Technical Scorecard &amp; Live Delta v2 API Trace</span>
+                  <span class="mono acc-meta" id="apiTraceCountLabel">0 API calls</span>
+                </summary>
+
+                <div class="accordion-body">
+                  <div class="sub-heading" id="scorecardHeading">Candidate Scoring Breakdown</div>
+                  <div class="table-wrap" id="scorecardWrap">
+                    <table class="delta-table mono-cells">
+                      <thead>
+                        <tr>
+                          <th>Contract</th>
+                          <th>Type</th>
+                          <th>Score</th>
+                          <th>Lots</th>
+                          <th>Max Loss</th>
+                          <th>θ + ν Drag</th>
+                          <th>L2 Depth</th>
+                          <th>Decision</th>
+                        </tr>
+                      </thead>
+                      <tbody id="scorecardTbody"></tbody>
+                    </table>
+                  </div>
+
+                  <div class="sub-heading" style="margin-top: 14px;">Live Delta Exchange v2 HTTP Trace</div>
+                  <div class="table-wrap">
+                    <table class="delta-table mono-cells">
+                      <thead>
+                        <tr>
+                          <th>Method</th>
+                          <th>Endpoint</th>
+                          <th>Status</th>
+                          <th>Latency</th>
+                          <th>Response Summary</th>
+                        </tr>
+                      </thead>
+                      <tbody id="apiTraceTbody"></tbody>
+                    </table>
+                  </div>
+                </div>
+              </details>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- TAB 2: AUDIT & ORDER LOG                                         -->
+    <!-- ================================================================ -->
+    <section id="tab-audit" class="tab-view">
+      <div class="card">
+        <div class="card-head">
           <div>
-            <span class="panel-eyebrow">INCOMING TRADINGVIEW WEBHOOK SIMULATOR</span>
-            <h2 class="panel-title">Live Stage Walkthrough Scenarios</h2>
+            <h2 class="card-title">Execution Audit &amp; Order Log</h2>
+            <p class="card-sub">Click any row to inspect its full receipt and live Delta v2 API trace in Router Terminal.</p>
           </div>
-          <span class="scope-tag mono">Zero Alpha Generation • Trader Signal Owns Direction</span>
+          <span class="mono muted-text" id="auditSummaryLabel">0 alerts processed</span>
         </div>
 
-        <div class="scenario-grid">
-          <button type="button" class="scenario-btn hero" data-scenario="1">
-            <div class="scen-top">
-              <span class="scen-num">SCENARIO 01 • HERO</span>
-              <span class="scen-pill teal">CS- Spread + Maker</span>
-            </div>
-            <div class="scen-cmd mono">BUY BTCUSD | 4h | Moderate</div>
-            <div class="scen-desc">Elevated IV → selects atomic Call Spread, sizes integer lots ≤ risk cap, pegs Maker limit.</div>
-          </button>
-
-          <button type="button" class="scenario-btn warn" data-scenario="2">
-            <div class="scen-top">
-              <span class="scen-num">SCENARIO 02 • GUARDRAIL</span>
-              <span class="scen-pill orange">Desync Blocker</span>
-            </div>
-            <div class="scen-cmd mono">BUY BTCUSD | 4h | Duplicate</div>
-            <div class="scen-desc">Re-fires duplicate alert → Pre-Trade Gate detects open BTC exposure &amp; blocks in &lt;5 ms.</div>
-          </button>
-
-          <button type="button" class="scenario-btn neutral" data-scenario="3">
-            <div class="scen-top">
-              <span class="scen-num">SCENARIO 03 • FALLBACK</span>
-              <span class="scen-pill slate">Thin Option Book</span>
-            </div>
-            <div class="scen-cmd mono">BUY SOLUSD | 4h | Moderate</div>
-            <div class="scen-desc">Option depth below $5,000 threshold → cleanly triggers automatic Perpetual fallback.</div>
-          </button>
-
-          <button type="button" class="scenario-btn warn" data-scenario="4">
-            <div class="scen-top">
-              <span class="scen-num">SCENARIO 04 • URGENT</span>
-              <span class="scen-pill orange">Adaptive Taker</span>
-            </div>
-            <div class="scen-cmd mono">BUY BTCUSD | 15m | Breakout</div>
-            <div class="scen-desc">Toxic directional flow → Model #2 overrides passive Maker &amp; crosses spread immediately.</div>
-          </button>
-
-          <button type="button" class="scenario-btn approval" data-scenario="5">
-            <div class="scen-top">
-              <span class="scen-num">SCENARIO 05 • HITL</span>
-              <span class="scen-pill navy">1-Click Approval</span>
-            </div>
-            <div class="scen-cmd mono">BUY ETHUSD | 4h | Low-Conf</div>
-            <div class="scen-desc">Confidence below guardrail → pauses execution for 1-click trader Approve / Reject.</div>
-          </button>
+        <div class="table-wrap">
+          <table class="delta-table mono-cells interactive-rows">
+            <thead>
+              <tr>
+                <th>Trade ID</th>
+                <th>Time (UTC)</th>
+                <th>TradingView Signal</th>
+                <th>Status</th>
+                <th>Contract &amp; Lots</th>
+                <th>Max Loss</th>
+                <th>Route</th>
+                <th>Delta Order ID</th>
+                <th>Net Cost</th>
+                <th>Saved vs Mkt</th>
+              </tr>
+            </thead>
+            <tbody id="auditLogTbody">
+              <tr><td colspan="10" class="empty-cell">No webhook alerts recorded yet.</td></tr>
+            </tbody>
+          </table>
         </div>
       </div>
+    </section>
 
-      <!-- PANEL 3: Center Hero — Execution Audit Card -->
-      <div class="panel audit-hero-panel">
-        <div class="panel-header audit-header">
-          <div>
-            <span class="panel-eyebrow">POST-TRADE EXPLAINABILITY RECEIPT</span>
-            <h2 class="panel-title">Execution Audit Card</h2>
-          </div>
-          <div class="audit-meta-strip mono" id="activeCardMeta">
-            <span>Awaiting TradingView webhook trigger…</span>
-          </div>
-        </div>
-
-        <!-- Empty Initial State -->
-        <div id="auditEmptyState" class="empty-state">
-          <div class="empty-title">No Webhook Alerts Processed in Current Session</div>
-          <p class="empty-sub">
-            Click <strong>Scenario 01 • Hero</strong> above (or send a <code>POST /webhook/tradingview</code> payload) to run the 3-stage pipeline and inspect the full quantitative Execution Audit Card.
-          </p>
-        </div>
-
-        <!-- Populated Audit Card Container -->
-        <div id="auditCardContent" class="audit-content hidden">
-          <!-- 1-Click Manual Approval Banner (shown only when status === PENDING_APPROVAL) -->
-          <div id="manualApprovalBanner" class="approval-banner hidden">
-            <div class="approval-text">
-              <strong>Human-in-the-Loop Guardrail Active:</strong>
-              <span id="approvalBannerReason">Low confidence / thin book requires 1-click trader verification before routing order.</span>
+    <!-- ================================================================ -->
+    <!-- TAB 3: LIVE MARKET & COST PROOF                                  -->
+    <!-- ================================================================ -->
+    <section id="tab-market" class="tab-view">
+      <div class="market-stack">
+        <!-- Live Delta Option Chain & IV Regime -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Live Delta Option Chain &amp; IV Regime</h2>
+              <p class="card-sub">Real-time tickers &amp; L2 depth from Delta v2 paired with 30-day realized volatility from <code>/v2/history/candles</code>.</p>
             </div>
-            <div class="approval-actions">
-              <button type="button" class="btn-approve" id="approveTradeBtn">✓ Approve &amp; Execute</button>
-              <button type="button" class="btn-reject" id="rejectTradeBtn">✕ Reject Intent</button>
+            <div class="seg-control compact cols-3" id="marketSymbolSwitch">
+              <button type="button" class="seg-opt active" data-mkt="BTCUSD">BTCUSD</button>
+              <button type="button" class="seg-opt" data-mkt="ETHUSD">ETHUSD</button>
+              <button type="button" class="seg-opt" data-mkt="SOLUSD">SOLUSD</button>
             </div>
           </div>
 
-          <!-- Top KPI Strip -->
-          <div class="audit-kpi-grid">
-            <div class="kpi-box">
-              <span class="kpi-label">Incoming Signal</span>
-              <span class="kpi-val mono" id="kpiSignal">—</span>
-              <span class="kpi-sub mono" id="kpiHorizonUrgency">—</span>
+          <div class="market-kpi-row">
+            <div class="mkpi">
+              <span class="mkpi-lbl">Live Spot</span>
+              <span class="mkpi-val mono" id="mktSpot">—</span>
             </div>
-            <div class="kpi-box">
-              <span class="kpi-label">Selected Instrument</span>
-              <span class="kpi-val mono highlight-teal" id="kpiContract">—</span>
-              <span class="kpi-sub mono" id="kpiLotsRisk">—</span>
+            <div class="mkpi">
+              <span class="mkpi-lbl">Live ATM IV</span>
+              <span class="mkpi-val mono" id="mktAtmIv">—</span>
             </div>
-            <div class="kpi-box">
-              <span class="kpi-label">Execution Route</span>
-              <span class="kpi-val mono" id="kpiRoute">—</span>
-              <span class="kpi-sub mono" id="kpiOrderVenue">—</span>
+            <div class="mkpi">
+              <span class="mkpi-lbl">24h Realized Vol</span>
+              <span class="mkpi-val mono" id="mktRv">—</span>
             </div>
-            <div class="kpi-box">
-              <span class="kpi-label">Net Cost vs. Market</span>
-              <span class="kpi-val mono" id="kpiSavings">—</span>
-              <span class="kpi-sub mono" id="kpiCostCompare">—</span>
+            <div class="mkpi">
+              <span class="mkpi-lbl">Empirical IV Rank</span>
+              <span class="mkpi-val mono orange-text" id="mktIvRank">—</span>
+            </div>
+            <div class="mkpi">
+              <span class="mkpi-lbl">Feed Source</span>
+              <span class="mkpi-val mono" id="mktSource" style="font-size: 12px;">—</span>
             </div>
           </div>
 
-          <!-- 3-Stage Tabular Pipeline Walkthrough (Matches Slide 4 Format) -->
-          <div class="table-section">
-            <h3 class="subsection-title">Pipeline Stage Verification</h3>
-            <table class="inst-table">
+          <div class="table-wrap" style="margin-top: 14px;">
+            <table class="delta-table mono-cells">
               <thead>
                 <tr>
-                  <th style="width: 20%">Pipeline Stage</th>
-                  <th style="width: 26%">System Action / Output</th>
-                  <th>Quantitative Basis (Explainability)</th>
-                </tr>
-              </thead>
-              <tbody id="pipelineStagesTbody"></tbody>
-            </table>
-          </div>
-
-          <!-- Evaluated Candidates & Rejected Alternatives Table -->
-          <div class="table-section" id="candidatesSection">
-            <h3 class="subsection-title">Structure Selector Scorecard (Selected vs. Rejected Alternatives)</h3>
-            <table class="inst-table mono-nums">
-              <thead>
-                <tr>
-                  <th>Candidate Contract</th>
+                  <th>Instrument</th>
                   <th>Structure</th>
-                  <th>Score</th>
-                  <th>Lots</th>
-                  <th>Max Loss</th>
-                  <th>θ + ν Drag</th>
-                  <th>Fee+GST</th>
-                  <th>L2 Depth</th>
-                  <th>Decision</th>
-                  <th>Quantitative Rationale</th>
+                  <th>Best Bid / Ask</th>
+                  <th>Spread (bps)</th>
+                  <th>L2 Depth (USD)</th>
+                  <th>IV</th>
+                  <th>Delta</th>
+                  <th>Theta / d</th>
+                  <th>Vega</th>
                 </tr>
               </thead>
-              <tbody id="candidatesTbody"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- Audit Log Feed (Clickable History) -->
-        <div class="audit-history-section" id="auditHistoryWrap">
-          <div class="history-header">
-            <h3 class="subsection-title">Session Webhook Audit Log</h3>
-            <span class="mono history-count" id="auditCountLabel">0 alerts</span>
-          </div>
-          <div class="history-table-scroll">
-            <table class="inst-table compact-table mono-nums">
-              <thead>
-                <tr>
-                  <th>Trade ID</th>
-                  <th>Time (UTC)</th>
-                  <th>Alert Intent</th>
-                  <th>Mode</th>
-                  <th>Status</th>
-                  <th>Selected Contract</th>
-                  <th>Route</th>
-                  <th>Order ID</th>
-                  <th>Net Cost</th>
-                  <th>Saved</th>
-                </tr>
-              </thead>
-              <tbody id="auditHistoryTbody">
-                <tr>
-                  <td colspan="10" class="muted-cell">No alerts logged yet.</td>
-                </tr>
+              <tbody id="liveMarketTbody">
+                <tr><td colspan="9" class="empty-cell">Loading live Delta v2 market data…</td></tr>
               </tbody>
             </table>
           </div>
         </div>
-      </div>
 
-      <!-- PANEL 4: Empirical Net Execution Cost Replay Benchmark -->
-      <div class="panel benchmark-panel">
-        <div class="panel-header">
-          <div>
-            <span class="panel-eyebrow">OUT-OF-SAMPLE L2 MICROSTRUCTURE REPLAY (N = 500 ALERTS)</span>
-            <h2 class="panel-title">Empirical Net Execution Cost Benchmark</h2>
+        <!-- Real-Candle Out-of-Sample Replay Benchmark -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Out-of-Sample Net Execution Cost Benchmark</h2>
+              <p class="card-sub" id="benchSubtitle">Real Delta Exchange 5m candle holdout replay.</p>
+            </div>
+            <span class="mono muted-pill" id="benchDateRange">—</span>
           </div>
-          <div class="formula-pill mono">
-            Net Cost = Fee + 18% GST + Spread/Slippage + Missed-Fill / Adverse-Selection
+
+          <div class="legend-row">
+            <span><i class="sw sw-fee"></i> Exchange Fee + 18% GST</span>
+            <span><i class="sw sw-slip"></i> Spread &amp; Impact Slippage</span>
+            <span><i class="sw sw-adv"></i> Missed-Fill / Adverse Selection</span>
+          </div>
+
+          <div class="bars-box" id="benchmarkBars"></div>
+
+          <div class="table-wrap" style="margin-top: 14px;">
+            <table class="delta-table mono-cells">
+              <thead>
+                <tr>
+                  <th>Policy</th>
+                  <th>Fees + 18% GST</th>
+                  <th>Spread &amp; Slippage</th>
+                  <th>Missed / Adv. Sel.</th>
+                  <th>Total Net Cost</th>
+                  <th>Fill Rate</th>
+                  <th>Maker Share</th>
+                  <th>vs Always Market</th>
+                </tr>
+              </thead>
+              <tbody id="benchmarkTbody"></tbody>
+            </table>
           </div>
         </div>
 
-        <div class="benchmark-legend">
-          <span class="leg-item"><i class="swatch sw-fee"></i> Exchange Fee + 18% GST</span>
-          <span class="leg-item"><i class="swatch sw-slip"></i> Spread &amp; Impact Slippage</span>
-          <span class="leg-item"><i class="swatch sw-adv"></i> Missed-Fill / Adverse Selection</span>
+        <!-- Value for Delta Exchange (Derived from Real-Candle Replay) -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Value for Delta Exchange</h2>
+              <p class="card-sub" id="impactHeadline">Exchange-level volume, retention, and liquidity gains computed from the holdout replay.</p>
+            </div>
+            <span class="env-badge">ALGOHUB NATIVE</span>
+          </div>
+
+          <div class="impact-grid">
+            <div class="mkpi">
+              <span class="mkpi-lbl">Options / Spread Flow Unlocked</span>
+              <span class="mkpi-val mono orange-text" id="impOptionsUnlock">—</span>
+              <span class="mkpi-foot">vs 0% on TradingView webhooks today</span>
+            </div>
+            <div class="mkpi">
+              <span class="mkpi-lbl">Trader Execution Cost Cut</span>
+              <span class="mkpi-val mono green-text" id="impCostCut">—</span>
+              <span class="mkpi-foot">Reduces fee bleed &amp; improves retention</span>
+            </div>
+            <div class="mkpi">
+              <span class="mkpi-lbl">Passive Maker Liquidity Share</span>
+              <span class="mkpi-val mono" id="impMakerShare">—</span>
+              <span class="mkpi-foot">Deepens books vs blind market blasts</span>
+            </div>
+            <div class="mkpi">
+              <span class="mkpi-lbl">100x Round-Trip Margin Saved</span>
+              <span class="mkpi-val mono green-text" id="impMarginSaved">—</span>
+              <span class="mkpi-foot">Less early account wipeout per trade</span>
+            </div>
+          </div>
         </div>
-
-        <!-- Horizontal Stacked Bar Chart -->
-        <div class="stacked-chart" id="benchmarkChartContainer"></div>
-
-        <!-- Policy Breakdown Table -->
-        <table class="inst-table mono-nums" style="margin-top: 14px;">
-          <thead>
-            <tr>
-              <th>Execution Policy</th>
-              <th>Fees + 18% GST</th>
-              <th>Spread &amp; Slippage</th>
-              <th>Missed-Fill / Adv. Sel.</th>
-              <th>Total Net Cost</th>
-              <th>Fill Rate</th>
-              <th>Maker Share</th>
-              <th>vs. Always Market</th>
-            </tr>
-          </thead>
-          <tbody id="benchmarkTableBody"></tbody>
-        </table>
       </div>
     </section>
   </main>
