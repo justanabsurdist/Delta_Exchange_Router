@@ -15,6 +15,8 @@ from fastapi.staticfiles import StaticFiles
 
 from backend.delta_client import ContractQuote, DeltaClient, get_api_trace, start_api_trace
 from backend.execution_router import AdaptiveExecutionRouter
+from backend.forecasting import build_forecast
+from backend.model_insights import model_insights
 from backend.pre_trade_gate import PreTradeGate
 from backend.replay_benchmark import ReplayBenchmarkEngine
 from backend.schemas import (
@@ -138,7 +140,12 @@ async def serve_dashboard():
 @app.get("/api/health")
 async def get_health() -> dict[str, Any]:
     delta_status = await delta_client.check_health()
+    # In dry-run mode the gate checks a simulated wallet, so the UI should show that one too.
+    session_wallet = (
+        await delta_client.get_wallet_summary(dry_run=True) if current_config.dry_run_mode else delta_status.get("wallet")
+    )
     return {
+        "session_wallet": session_wallet,
         "status": "ok",
         "service": "delta-execution-router",
         "dry_run_mode": current_config.dry_run_mode,
@@ -232,6 +239,33 @@ async def get_replay_benchmark(timeout_sec: float | None = None) -> ReplayBenchm
     return replay_engine.run_benchmark(maker_timeout_sec=tau)
 
 
+@app.get("/api/replay-benchmark/curve")
+async def get_replay_curve(timeout_sec: float | None = None) -> dict[str, Any]:
+    tau = timeout_sec if timeout_sec is not None else current_config.maker_timeout_sec
+    tau = min(30.0, max(1.0, float(tau)))
+    return replay_engine.run_curve(maker_timeout_sec=tau)
+
+
+FORECAST_SYMBOLS = ("BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD")
+
+
+@app.get("/api/forecast/{symbol}")
+async def get_forecast(symbol: str) -> dict[str, Any]:
+    clean_sym = symbol.strip().upper()
+    if clean_sym in ("BTC", "ETH", "SOL", "XRP"):
+        clean_sym = f"{clean_sym}USD"
+    if clean_sym not in FORECAST_SYMBOLS:
+        raise HTTPException(status_code=404, detail=f"No forecast for {clean_sym}. Try one of {', '.join(FORECAST_SYMBOLS)}.")
+    return await build_forecast(clean_sym)
+
+
+@app.get("/api/models/insights")
+async def get_model_insights(category: str = "perpetual") -> dict[str, Any]:
+    if category not in ("perpetual", "native_spread", "outright_option"):
+        raise HTTPException(status_code=400, detail="category must be perpetual, native_spread or outright_option")
+    return model_insights(execution_router._bundle, category)
+
+
 @app.post("/webhook/tradingview", response_model=ExecutionAuditCard)
 async def handle_tradingview_webhook(alert: WebhookAlert) -> ExecutionAuditCard:
     start_api_trace()
@@ -256,7 +290,7 @@ async def handle_tradingview_webhook(alert: WebhookAlert) -> ExecutionAuditCard:
             status="BLOCKED",
             incoming_signal=sig_summary,
             pre_trade_check=gate_result,
-            selection_rationale="Execution halted at Pre-Trade Gate before invoking Models #1 or #2.",
+            selection_rationale="Stopped at the account check. No structure was scored and no order was sent.",
             candidates_evaluated=[],
             execution=ExecutionDetails(
                 route="NONE",
@@ -264,7 +298,7 @@ async def handle_tradingview_webhook(alert: WebhookAlert) -> ExecutionAuditCard:
                 timeout_sec=current_config.maker_timeout_sec,
                 execution_venue="blocked_pre_trade",
                 market_baseline_bps=8.5,
-                lifecycle_steps=[f"Pre-Trade Gate blocked signal: {gate_result.reason}"],
+                lifecycle_steps=["Blocked at the account check. No order was sent to Delta."],
                 notes=gate_result.reason,
             ),
             api_trace=get_api_trace(),
@@ -328,9 +362,9 @@ async def handle_tradingview_webhook(alert: WebhookAlert) -> ExecutionAuditCard:
                 execution_venue="trader_confirmation_gate",
                 market_baseline_bps=8.5,
                 lifecycle_steps=[
-                    f"Paused before order placement ({paused_status}): confirm {selection.selected_quote.symbol} or override to {selection.perpetual_quote.symbol}."
+                    f"Paused before placing any order. Confirm {selection.selected_quote.symbol}, or switch to {selection.perpetual_quote.symbol}."
                 ],
-                notes="Awaiting trader confirmation or Perpetual override.",
+                notes="Waiting for you to confirm or switch to the perpetual.",
             ),
             api_trace=get_api_trace(),
             latency_ms=round((time.perf_counter() - t_start) * 1000.0, 2),
@@ -407,8 +441,8 @@ async def resolve_manual_approval(trade_id: str, body: ManualApprovalAction) -> 
         card.status = "CANCELLED_BY_USER"
         card.execution.route = "NONE"
         card.execution.order_type_sent = "cancelled_by_trader"
-        card.execution.lifecycle_steps.append("Trader dismissed recommendation; zero orders sent to Delta.")
-        card.execution.notes = "Cancelled by trader before execution."
+        card.execution.lifecycle_steps.append("You dismissed the suggestion. No order was sent to Delta.")
+        card.execution.notes = "Dismissed before execution."
         audit_cards[target_idx] = card
         _persist_audit_log()
         return card
@@ -424,16 +458,16 @@ async def resolve_manual_approval(trade_id: str, body: ManualApprovalAction) -> 
         card.max_loss_usd = None
         card.vega_reduction_pct = None
         card.selection_rationale = (
-            f"[Trader Override] Overrode recommendation to plain Perpetual {exec_quote.symbol} ({exec_lots} lots); "
-            f"routed via Model #2 for Maker/Taker optimization."
+            f"You switched to the plain perpetual {exec_quote.symbol} ({exec_lots} lots). "
+            f"Maker/taker routing still applied."
         )
         for ev in card.candidates_evaluated:
             if ev.contract_type == "perpetual":
                 ev.status = "SELECTED"
-                ev.reason = "Selected via trader override to plain Perpetual."
+                ev.reason = "Chosen by you."
             elif ev.status == "SELECTED":
                 ev.status = "REJECTED"
-                ev.reason = "Overridden by trader in favor of plain Perpetual."
+                ev.reason = "Passed over when you switched to the perpetual."
         outcome_tag = "SELECTED"
     else:
         exec_quote = ctx.recommended_quote
@@ -447,7 +481,7 @@ async def resolve_manual_approval(trade_id: str, body: ManualApprovalAction) -> 
         config=current_config,
         force_market=False,
     )
-    prefix = "[Trader Override → Perpetual] " if body.action == "override_perpetual" else "[Trader Confirmed] "
+    prefix = "You switched to the perpetual. " if body.action == "override_perpetual" else "You confirmed. "
     exec_details.notes = f"{prefix}{exec_details.notes}"
     card.execution = exec_details
     card.status = _resolve_trade_status(outcome_tag, exec_details.route)

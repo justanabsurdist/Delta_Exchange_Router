@@ -1,536 +1,423 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Delta Exchange · AlgoHub — Execution Router</title>
-  <link rel="stylesheet" href="/static/styles.css" />
-</head>
-<body>
-  <!-- Authentic Delta Exchange Top Navigation -->
-  <header class="delta-nav">
-    <div class="nav-left">
-      <div class="delta-logo" aria-label="Delta Exchange">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <polygon points="3,4 12,12 3,20" fill="#F26624" />
-          <polygon points="12,12 21,6 21,18" fill="#26A65B" />
-          <polygon points="3,20 12,12 16,16" fill="#D94E14" opacity="0.85" />
-        </svg>
-        <span class="logo-text">Delta<strong>.Exchange</strong></span>
-      </div>
-      <div class="nav-crumb">
-        <span class="crumb-muted">AlgoHub</span>
-        <span class="crumb-sep">›</span>
-        <span class="crumb-active">Trading Bot</span>
-        <span class="env-badge" id="envBadge">TESTNET</span>
-      </div>
-    </div>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Execution Router</title>
+    <meta name="description" content="Execution Router for Delta Exchange AlgoHub: turns TradingView alerts into the right contract, size and order type." />
+    <meta name="theme-color" content="#f4f7f8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0c1317" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23155e86'/%3E%3Cpath d='M7 21h5c4 0 4-10 8-10h3M12 21h13' fill='none' stroke='white' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='24.5' cy='11' r='2.6' fill='%23f0b04a'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wdth,wght@85..100,300..700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/static/styles.css?v=4.0.2" />
+    <script>
+      // Pick the theme before first paint so there is no flash.
+      (function () {
+        var saved = null;
+        try {
+          saved = localStorage.getItem("router-theme");
+        } catch (e) {}
+        var dark = saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+      })();
+    </script>
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="19" r="2.5" /><path d="M8.5 19h8a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7h8" /><circle cx="18" cy="5" r="2.5" /></symbol>
+        <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" /></symbol>
+        <symbol id="i-candles" viewBox="0 0 24 24"><path d="M8 3v4M8 17v4M16 4v3M16 15v5" /><rect x="5.5" y="7" width="5" height="10" rx="1.2" /><rect x="13.5" y="7" width="5" height="8" rx="1.2" /></symbol>
+        <symbol id="i-proof" viewBox="0 0 24 24"><path d="M4 4v16h16" /><path d="m8 15 3.5-4 3 2.5L20 7" /></symbol>
+        <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" /><path d="m20 20-4.2-4.2" /></symbol>
+        <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4" /></symbol>
+        <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 13.2A8.5 8.5 0 1 1 10.8 3.5a6.6 6.6 0 0 0 9.7 9.7z" /></symbol>
+        <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5" /><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M7.5 14h9" /></symbol>
+        <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11.5" height="11.5" rx="2.2" /><path d="M15 9V5.7A2.2 2.2 0 0 0 12.8 3.5H5.7a2.2 2.2 0 0 0-2.2 2.2v7.1A2.2 2.2 0 0 0 5.7 15H9" /></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6.5 9.5 17 4 11.5" /></symbol>
+        <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" /></symbol>
+        <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12" /></symbol>
+        <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.4 4.2 2.7 17.6A1.9 1.9 0 0 0 4.3 20.5h15.4a1.9 1.9 0 0 0 1.6-2.9L13.6 4.2a1.9 1.9 0 0 0-3.2 0z" /><path d="M12 9.5v4M12 17h.01" /></symbol>
+        <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></symbol>
+        <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20.5 12a8.5 8.5 0 1 1-2.5-6l2.5 2.5" /><path d="M20.5 3.5v5h-5" /></symbol>
+        <symbol id="i-send" viewBox="0 0 24 24"><path d="M21 3 10.5 13.5M21 3l-6.5 18-4-7.5-7.5-4z" /></symbol>
+        <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" /></symbol>
+        <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 21s7.5-3.6 7.5-9.4V5.6L12 3 4.5 5.6v6c0 5.8 7.5 9.4 7.5 9.4z" /></symbol>
+        <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 4.6-9 4.6-9-4.6z" /><path d="m3 12.2 9 4.6 9-4.6M3 16.8l9 4.6 9-4.6" /></symbol>
+        <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2.5 4.5 13.5h6.5l-1 8 8.5-11H12z" /></symbol>
+        <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6L3.5 8.5" /><path d="M3.5 3.5v5h5" /></symbol>
+        <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path d="M12 16v-4.5M12 8h.01" /></symbol>
+        <symbol id="i-code" viewBox="0 0 24 24"><path d="m15.5 17.5 5.5-5.5-5.5-5.5M8.5 6.5 3 12l5.5 5.5" /></symbol>
+        <symbol id="i-book" viewBox="0 0 24 24"><path d="M4.5 18.5V5.5a2 2 0 0 1 2-2h13v14h-13a2 2 0 0 0-2 2 2 2 0 0 0 2 2h13" /></symbol>
+        <symbol id="i-hook" viewBox="0 0 24 24"><path d="M18 16.5h-6c-1 0-1.8.9-2.3 1.8A3.8 3.8 0 1 1 4.5 13" /><path d="m7 16.5 3-5.5c.5-.9.1-2-.4-2.9a3.8 3.8 0 1 1 6.5-3.8" /><path d="m12 7 3 5.4c.5.9 1.6 1.1 2.7 1.1a3.8 3.8 0 0 1 0 7.5" /></symbol>
+        <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></symbol>
+        <symbol id="i-dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /></symbol>
+        <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12" /></symbol>
+        <symbol id="i-spark" viewBox="0 0 24 24"><path d="M3.5 17.5c3-1 4-9 7-9s3 5 5.5 5 3-4.5 4.5-6" /><circle cx="20.5" cy="7.5" r="1.4" /><path d="M3.5 20.5h17" /></symbol>
+        <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4.5h5.5V10M19.5 4.5 11 13" /><path d="M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10" /></symbol>
+      </defs>
+    </svg>
 
-    <nav class="nav-tabs" role="tablist" aria-label="Workspace Views">
-      <button type="button" class="nav-tab active" data-tab="terminal" role="tab" aria-selected="true">
-        Router Terminal
-      </button>
-      <button type="button" class="nav-tab" data-tab="audit" role="tab" aria-selected="false">
-        Audit &amp; Order Log <span class="tab-count" id="navLogCount">0</span>
-      </button>
-      <button type="button" class="nav-tab" data-tab="market" role="tab" aria-selected="false">
-        Market &amp; Cost Proof
-      </button>
-    </nav>
+    <div class="app" id="app">
+      <!-- Sidebar ------------------------------------------------------------ -->
+      <aside class="sidebar" id="sidebar" aria-label="Main">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 16h4c3 0 3-8 6-8h3M8 16h12" /><circle class="mark-dot" cx="19.6" cy="8" r="2.1" /></svg></span>
+          <span class="brand-text">
+            <span class="brand-name">Execution Router</span>
+            <span class="brand-sub">Delta.Exchange AlgoHub</span>
+          </span>
+        </div>
 
-    <div class="nav-right">
-      <div class="live-telemetry">
-        <span class="dot" id="apiDot"></span>
-        <span id="apiLabel">Connecting…</span>
-        <span class="tel-sep">·</span>
-        <span class="mono">BTC <strong id="hdrBtcSpot">—</strong></span>
-        <span class="tel-sep">·</span>
-        <span class="mono">Margin <strong id="hdrFreeMargin">—</strong></span>
-      </div>
-      <button type="button" class="btn-ghost" id="resetAccountBtn" title="Clear log and cancel/flatten Testnet demo positions">
-        Reset Account
-      </button>
-    </div>
-  </header>
+        <button type="button" class="search-btn" data-action="palette">
+          <svg class="i sm"><use href="#i-search" /></svg>
+          <span>Search or run</span>
+          <span class="kbd" data-mod>Ctrl K</span>
+        </button>
 
-  <!-- Main Content Shell -->
-  <main class="shell">
-    <!-- ================================================================ -->
-    <!-- TAB 1: ROUTER TERMINAL                                           -->
-    <!-- ================================================================ -->
-    <section id="tab-terminal" class="tab-view active">
-      <div class="terminal-layout">
-        <!-- LEFT COLUMN: 3-Level Trading Bot Mandate -->
-        <aside class="card mandate-card">
-          <div class="card-head">
-            <div>
-              <h2 class="card-title">Trading Bot Mandate</h2>
-              <p class="card-sub">Opt-in boundaries — router optimizes strictly inside your rules.</p>
-            </div>
-            <span class="save-pill" id="saveStatus">Saved</span>
+        <nav class="nav" aria-label="Pages">
+          <a class="nav-item" href="#/route" data-nav="route"><svg class="i"><use href="#i-route" /></svg>Route<span class="hint">G R</span></a>
+          <a class="nav-item" href="#/orders" data-nav="orders"><svg class="i"><use href="#i-list" /></svg>Orders<span class="count" id="navOrders">0</span></a>
+          <a class="nav-item" href="#/markets" data-nav="markets"><svg class="i"><use href="#i-candles" /></svg>Markets<span class="hint">G M</span></a>
+          <a class="nav-item" href="#/models" data-nav="models"><svg class="i"><use href="#i-spark" /></svg>Models<span class="hint">G L</span></a>
+          <a class="nav-item" href="#/proof" data-nav="proof"><svg class="i"><use href="#i-proof" /></svg>Proof<span class="hint">G P</span></a>
+        </nav>
+
+        <div class="nav-label">Webhook</div>
+        <div class="hook-box">
+          <p>Paste this URL into a TradingView alert. The message is plain JSON.</p>
+          <button type="button" class="hook-url" data-action="copy-hook" title="Copy webhook URL">
+            <span id="hookUrl">/webhook/tradingview</span>
+            <svg class="i sm"><use href="#i-copy" /></svg>
+          </button>
+        </div>
+
+        <div class="nav-label">Delta Exchange</div>
+        <nav class="nav ext" aria-label="Delta Exchange">
+          <a class="nav-item" href="https://docs.delta.exchange" target="_blank" rel="noopener"><svg class="i"><use href="#i-book" /></svg>API v2 reference<svg class="i sm ext-i"><use href="#i-external" /></svg></a>
+          <a class="nav-item" href="https://testnet.delta.exchange" target="_blank" rel="noopener"><svg class="i"><use href="#i-candles" /></svg>Testnet<svg class="i sm ext-i"><use href="#i-external" /></svg></a>
+        </nav>
+
+        <div class="sidebar-foot">
+          <div class="status-card" id="statusCard">
+            <div class="status-line"><span class="dot" id="statusDot"></span><span id="statusTitle">Connecting</span></div>
+            <p id="statusText">Checking the Delta API.</p>
           </div>
-
-          <!-- Level 1: Top-Level Routing Mode -->
-          <div class="mandate-block">
-            <div class="block-label">1. Routing Mode</div>
-            <div class="seg-control" id="routingModeGroup">
-              <button type="button" class="seg-opt active" data-mode="execution_router" id="modeRouterBtn">
-                Execution Router
-              </button>
-              <button type="button" class="seg-opt" data-mode="direct_perpetual" id="modeDirectBtn">
-                Direct Perpetual
-              </button>
-            </div>
-            <p class="hint-text" id="routingModeHint">
-              Structures options/spreads under live IV and routes Maker/Taker within your risk cap.
-            </p>
+          <div class="foot-actions">
+            <button type="button" class="icon-btn" data-action="theme" title="Switch theme"><svg class="i"><use href="#i-moon" id="themeIcon" /></svg></button>
+            <button type="button" class="icon-btn" data-action="shortcuts" title="Keyboard shortcuts (?)"><svg class="i"><use href="#i-keyboard" /></svg></button>
+            <span class="spacer"></span>
+            <a class="btn btn-ghost btn-sm" href="/docs" target="_blank" rel="noopener"><svg class="i sm"><use href="#i-code" /></svg>Router API</a>
           </div>
+        </div>
+      </aside>
 
-          <!-- Level 2: Risk & Allowed Structures -->
-          <div class="mandate-block">
-            <div class="block-label">2. Risk &amp; Structure Mandate</div>
-            <div class="field-grid-2">
-              <div class="field">
-                <label for="maxRiskInput">Max Loss / Trade ($)</label>
-                <input type="number" id="maxRiskInput" class="input mono" min="5" max="25000" step="10" value="200" />
-              </div>
-              <div class="field">
-                <label for="minDepthInput">Min Option Depth ($)</label>
-                <input type="number" id="minDepthInput" class="input mono" min="0" max="100000" step="500" value="5000" />
-              </div>
+      <!-- Sheet ---------------------------------------------------------------- -->
+      <div class="sheet-wrap">
+        <div class="sheet">
+          <header class="topbar">
+            <button type="button" class="icon-btn menu-btn" data-action="nav" aria-label="Open menu"><svg class="i lg"><use href="#i-menu" /></svg></button>
+            <div class="crumbs">
+              <span class="crumb-root">Delta Exchange</span>
+              <svg class="i sm crumb-root"><use href="#i-chev" /></svg>
+              <span class="crumb-mid">AlgoHub</span>
+              <svg class="i sm crumb-mid"><use href="#i-chev" /></svg>
+              <span class="here" id="crumbHere">Route</span>
             </div>
+            <div class="ticker">
+              <div class="tick wide"><span class="tick-label">BTC</span><span class="tick-value" id="tickBtc">—</span><span id="tickSpark"></span><span class="tick-change" id="tickChg"></span></div>
+              <div class="tick"><span class="tick-label">Free margin</span><span class="tick-value" id="tickMargin">—</span></div>
+              <span class="env-pill" id="envPill"><span class="dot" id="envDot"></span><span id="envText">Connecting</span></span>
+            </div>
+          </header>
 
-            <div class="field" style="margin-top: 10px;">
-              <label>Allowed Instruments</label>
-              <div class="chip-toggles" id="allowedInstrumentsGroup">
-                <button type="button" class="chip-toggle active" data-inst="native_spread">CS-/PS- Spreads</button>
-                <button type="button" class="chip-toggle active" data-inst="outright_option">Outright Options</button>
-                <button type="button" class="chip-toggle active" data-inst="perpetual">Perpetuals (.P)</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Level 3a: Timeout τ & No-Chase Guardrail -->
-          <div class="mandate-block">
-            <div class="block-label">3. Timeout τ &amp; No-Chase Rule</div>
-            <div class="field-grid-2">
-              <div class="field">
-                <label for="timeoutSecInput">Maker Timeout τ (s)</label>
-                <input type="number" id="timeoutSecInput" class="input mono" min="1" max="30" step="1" value="6" />
-              </div>
-              <div class="field">
-                <label for="maxSlippageInput">Max Drift Cap (bps)</label>
-                <input type="number" id="maxSlippageInput" class="input mono" min="1" max="200" step="5" value="25" />
-              </div>
-            </div>
-            <div class="field" style="margin-top: 10px;">
-              <label for="timeoutActionSelect">When τ Expires Unfilled</label>
-              <select id="timeoutActionSelect" class="select">
-                <option value="taker_fallback">Cancel Remainder → Cross Spread (Taker)</option>
-                <option value="cancel_only">Strict Maker-Only → Pull Order &amp; Skip</option>
-              </select>
-            </div>
-          </div>
-
-          <!-- Level 3b: Execution Autonomy & Venue -->
-          <div class="mandate-block last">
-            <div class="block-label">4. Autonomy &amp; Execution Venue</div>
-            <div class="seg-control compact" id="approvalModeGroup">
-              <button type="button" class="seg-opt active" data-approval="auto" id="autonomyAutoBtn">
-                Auto-Route
-              </button>
-              <button type="button" class="seg-opt" data-approval="suggest_first" id="autonomySuggestBtn">
-                Suggest First
-              </button>
-            </div>
-            <div class="seg-control compact" style="margin-top: 8px;" id="venueGroup">
-              <button type="button" class="seg-opt active" data-dryrun="false" id="venueLiveBtn">
-                Live Delta Testnet
-              </button>
-              <button type="button" class="seg-opt" data-dryrun="true" id="venueDryRunBtn">
-                Dry-Run Venue
-              </button>
-            </div>
-          </div>
-        </aside>
-
-        <!-- RIGHT COLUMN: TradingView Signal Bar + Clean Execution Audit Card -->
-        <div class="terminal-main">
-          <!-- Compact Incoming TradingView Signal Bar -->
-          <div class="card signal-card">
-            <div class="signal-head">
-              <div class="signal-title-row">
-                <span class="signal-tag">TRADINGVIEW WEBHOOK</span>
-                <span class="signal-endpoint mono">POST /webhook/tradingview</span>
-              </div>
-              <div class="preset-pills" aria-label="Quick Fill Signal Presets">
-                <button type="button" class="preset-pill" data-preset="btc_bull">BTC 4h Bullish</button>
-                <button type="button" class="preset-pill" data-preset="btc_dup">Duplicate BTC</button>
-                <button type="button" class="preset-pill" data-preset="sol_thin">SOL Thin-Book</button>
-                <button type="button" class="preset-pill" data-preset="btc_breakout">BTC 15m Breakout</button>
-              </div>
-            </div>
-
-            <div class="signal-form">
-              <div class="sig-field">
-                <label for="sigSymbol">Chart Symbol</label>
-                <select id="sigSymbol" class="select mono">
-                  <option value="BTCUSD">DELTAIN:BTCUSD.P</option>
-                  <option value="ETHUSD">DELTAIN:ETHUSD.P</option>
-                  <option value="SOLUSD">DELTAIN:SOLUSD.P</option>
-                  <option value="XRPUSD">DELTAIN:XRPUSD.P</option>
-                </select>
-              </div>
-              <div class="sig-field">
-                <label for="sigSide">Direction</label>
-                <select id="sigSide" class="select mono">
-                  <option value="buy">BUY (Long)</option>
-                  <option value="sell">SELL (Short)</option>
-                </select>
-              </div>
-              <div class="sig-field">
-                <label for="sigHorizon">Horizon</label>
-                <select id="sigHorizon" class="select mono">
-                  <option value="15m">15m</option>
-                  <option value="1h">1h</option>
-                  <option value="4h" selected>4h</option>
-                  <option value="1d">1d</option>
-                </select>
-              </div>
-              <div class="sig-field">
-                <label for="sigUrgency">Urgency</label>
-                <select id="sigUrgency" class="select mono">
-                  <option value="low">Low</option>
-                  <option value="moderate" selected>Moderate</option>
-                  <option value="breakout">Breakout</option>
-                </select>
-              </div>
-              <div class="sig-field">
-                <label for="sigQtyHint">Qty (Lots)</label>
-                <input type="number" id="sigQtyHint" class="input mono" min="1" max="500" placeholder="Auto" />
-              </div>
-              <button type="button" class="btn-delta-primary" id="fireWebhookBtn" title="Shortcut: Ctrl+Enter">
-                Send Alert
-              </button>
-            </div>
-
-            <details class="payload-toggle">
-              <summary>Preview raw TradingView JSON payload</summary>
-              <pre class="code-box mono" id="rawPayloadPreview"></pre>
-            </details>
-          </div>
-
-          <!-- Hero Centerpiece: Clean Plain-English Execution Audit Card -->
-          <div class="card receipt-card">
-            <div class="receipt-empty" id="receiptEmpty">
-              <div class="empty-icon">◈</div>
-              <h3>Ready for TradingView Alerts</h3>
-              <p>
-                TradingView sends directional intent only (<code>symbol · side · horizon · urgency</code>).
-                Click <strong>Send Alert</strong> above to watch Delta’s backend verify your live account,
-                score real option chains, and route your order with a full audit receipt.
-              </p>
-            </div>
-
-            <div id="receiptBody" class="hidden">
-              <!-- Receipt Header -->
-              <div class="receipt-top">
-                <div class="receipt-id-block">
-                  <span class="mono trade-id" id="recTradeId">SR-1042</span>
-                  <span id="recStatusBadge"></span>
-                  <span class="mono rec-signal" id="recSignalText">BUY BTCUSD · 4h · moderate</span>
-                </div>
-                <div class="receipt-metrics-inline mono">
-                  <span>Order: <strong id="recOrderId">—</strong></span>
-                  <span class="tel-sep">·</span>
-                  <span>Latency: <strong id="recLatency">—</strong></span>
+          <main class="content" id="main">
+            <!-- Route ---------------------------------------------------------- -->
+            <section class="page" data-page="route" hidden>
+              <div class="page-head">
+                <div>
+                  <h1>Route an alert</h1>
+                  <p class="sub">TradingView decides what to trade. The router decides how: which contract, how many lots, and whether to wait as maker or cross as taker.</p>
                 </div>
               </div>
 
-              <!-- Compact 3-Stage Pipeline Visual Stepper -->
-              <div class="pipeline-stepper mono" id="pipelineStepper">
-                <span class="pnode" id="pNode1">01 Gate</span>
-                <span class="pconn"></span>
-                <span class="pnode" id="pNode2">02 Structure</span>
-                <span class="pconn"></span>
-                <span class="pnode" id="pNode3">03 Execution</span>
-              </div>
+              <div class="route-grid">
+                <div class="route-main">
+                  <section class="card composer" id="composer" data-side="buy" aria-label="Test alert">
+                    <header class="composer-head">
+                      <div class="composer-title">
+                        <h2>Test alert</h2>
+                        <span>Sent exactly as TradingView would send it</span>
+                      </div>
+                      <div class="seg side" data-draft="side" role="group" aria-label="Side">
+                        <button type="button" data-v="buy">Buy</button>
+                        <button type="button" data-v="sell">Sell</button>
+                      </div>
+                    </header>
+                    <div class="composer-body">
+                      <div class="field">
+                        <span class="label">Symbol</span>
+                        <div class="seg" data-draft="symbol" role="group" aria-label="Symbol">
+                          <button type="button" data-v="BTCUSD" title="DELTAIN:BTCUSD.P">BTC</button>
+                          <button type="button" data-v="ETHUSD" title="DELTAIN:ETHUSD.P">ETH</button>
+                          <button type="button" data-v="SOLUSD" title="DELTAIN:SOLUSD.P">SOL</button>
+                          <button type="button" data-v="XRPUSD" title="DELTAIN:XRPUSD.P">XRP</button>
+                        </div>
+                      </div>
+                      <div class="field">
+                        <span class="label">Horizon</span>
+                        <div class="seg" data-draft="horizon" role="group" aria-label="Horizon">
+                          <button type="button" data-v="15m">15m</button>
+                          <button type="button" data-v="1h">1h</button>
+                          <button type="button" data-v="4h">4h</button>
+                          <button type="button" data-v="1d">1d</button>
+                        </div>
+                      </div>
+                      <div class="field">
+                        <span class="label">Urgency</span>
+                        <div class="seg" data-draft="urgency" role="group" aria-label="Urgency">
+                          <button type="button" data-v="low">Low</button>
+                          <button type="button" data-v="moderate">Moderate</button>
+                          <button type="button" data-v="breakout">Breakout</button>
+                        </div>
+                      </div>
+                      <div class="field">
+                        <label for="draftQty">Lots</label>
+                        <input id="draftQty" class="input" type="number" min="1" max="500" inputmode="numeric" placeholder="Auto" />
+                      </div>
+                    </div>
+                    <footer class="composer-foot">
+                      <div class="scenarios" role="group" aria-label="Scenarios">
+                        <span>Try</span>
+                        <button type="button" class="chip" data-preset="btc_bull" title="A calm 4h long. Expect a defined-risk spread.">BTC 4h long</button>
+                        <button type="button" class="chip" data-preset="btc_dup" title="Send after BTC 4h long. The duplicate guard should block it.">Repeat it</button>
+                        <button type="button" class="chip" data-preset="sol_thin" title="SOL has no option depth. Expect a perpetual fallback.">SOL thin book</button>
+                        <button type="button" class="chip" data-preset="btc_breakout" title="Breakout urgency. Expect the router to cross as taker.">BTC breakout</button>
+                      </div>
+                      <div class="composer-actions">
+                        <button type="button" class="btn btn-ghost" data-action="json" aria-expanded="false"><svg class="i sm"><use href="#i-code" /></svg>JSON</button>
+                        <button type="button" class="btn btn-primary btn-lg" id="sendBtn" data-action="send">
+                          <svg class="i sm"><use href="#i-send" /></svg><span>Send alert</span><span class="kbd" data-mod>Ctrl ↵</span>
+                        </button>
+                      </div>
+                    </footer>
+                    <div class="json-panel" id="jsonPanel" hidden>
+                      <pre id="jsonPreview"></pre>
+                      <button type="button" class="icon-btn" data-action="copy-json" title="Copy JSON"><svg class="i sm"><use href="#i-copy" /></svg></button>
+                    </div>
+                  </section>
 
-              <!-- Suggest-First / Manual Confirmation Banner -->
-              <div id="confirmBanner" class="confirm-banner hidden">
-                <div class="confirm-copy">
-                  <div class="confirm-heading">Trader Confirmation Required</div>
-                  <p id="confirmReasonText"></p>
+                  <div id="receiptHost"></div>
                 </div>
-                <div class="confirm-btns">
-                  <button type="button" class="btn-confirm-rec" id="btnConfirmRec">Confirm Recommended</button>
-                  <button type="button" class="btn-override-perp" id="btnOverridePerp">Override → Plain Perpetual</button>
-                  <button type="button" class="btn-dismiss" id="btnDismissTrade">Cancel</button>
-                </div>
-              </div>
 
-              <!-- 3 Clean Scannable Receipt Steps -->
-              <div class="receipt-steps">
-                <!-- Block 1: Account & Risk Guardrail -->
-                <div class="step-box">
-                  <div class="step-head">
-                    <span class="step-index">01</span>
-                    <span class="step-name">Pre-Trade Account Check</span>
-                    <span id="step1Badge"></span>
+                <aside class="route-aside">
+                  <section class="card rules" id="rules" aria-label="Your rules">
+                    <header class="card-head">
+                      <div>
+                        <h2>Your rules</h2>
+                        <p>The router only acts inside these.</p>
+                      </div>
+                      <span class="save-state" id="saveState"><svg class="i sm"><use href="#i-check" /></svg>Saved</span>
+                    </header>
+                    <div class="rules-body">
+                      <div class="rules-group">
+                        <div class="rg-label">Mode</div>
+                        <div class="seg block" data-cfg="routing_mode" role="group" aria-label="Mode">
+                          <button type="button" data-v="execution_router">Router</button>
+                          <button type="button" data-v="direct_perpetual">Direct perpetual</button>
+                        </div>
+                        <p class="hint" id="modeHint"></p>
+                      </div>
+
+                      <div class="rules-group">
+                        <div class="rg-label">Risk</div>
+                        <div class="field-row">
+                          <div class="field">
+                            <label for="cfgRisk">Max loss per trade</label>
+                            <div class="affix"><span>$</span><input id="cfgRisk" class="input" type="number" min="5" max="50000" step="10" data-cfg-num="max_risk_usd" /></div>
+                          </div>
+                          <div class="field">
+                            <label for="cfgDepth">Min option depth</label>
+                            <div class="affix"><span>$</span><input id="cfgDepth" class="input" type="number" min="0" max="1000000" step="500" data-cfg-num="min_book_depth_usd" /></div>
+                          </div>
+                        </div>
+                        <div class="toggle-list" role="group" aria-label="Instruments">
+                          <div class="toggle-row" data-inst-row="native_spread">
+                            <span><b>Vertical spreads</b><small>CS- and PS-. Loss capped by design.</small></span>
+                            <button type="button" class="switch" role="switch" aria-checked="true" data-inst="native_spread" aria-label="Vertical spreads"></button>
+                          </div>
+                          <div class="toggle-row" data-inst-row="outright_option">
+                            <span><b>Options</b><small>C- and P- outrights.</small></span>
+                            <button type="button" class="switch" role="switch" aria-checked="true" data-inst="outright_option" aria-label="Options"></button>
+                          </div>
+                          <div class="toggle-row" data-inst-row="perpetual">
+                            <span><b>Perpetuals</b><small>The fallback. Deepest books.</small></span>
+                            <button type="button" class="switch" role="switch" aria-checked="true" data-inst="perpetual" aria-label="Perpetuals"></button>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="rules-group">
+                        <div class="rg-label">Patience</div>
+                        <div class="field-row">
+                          <div class="field">
+                            <label for="cfgTau">Maker timeout τ</label>
+                            <div class="affix suffix"><input id="cfgTau" class="input" type="number" min="1" max="30" step="1" data-cfg-num="maker_timeout_sec" /><span>s</span></div>
+                          </div>
+                          <div class="field">
+                            <label for="cfgDrift">Max drift</label>
+                            <div class="affix suffix"><input id="cfgDrift" class="input" type="number" min="1" max="200" step="5" data-cfg-num="max_slippage_bps" /><span>bps</span></div>
+                          </div>
+                        </div>
+                        <div class="field">
+                          <span class="label">When τ runs out</span>
+                          <div class="seg block" data-cfg="timeout_action" role="group" aria-label="When the timeout runs out">
+                            <button type="button" data-v="taker_fallback">Take the rest</button>
+                            <button type="button" data-v="cancel_only">Cancel the rest</button>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="rules-group">
+                        <div class="rg-label">Control</div>
+                        <div class="field">
+                          <span class="label">Approval</span>
+                          <div class="seg block" data-cfg="approval_mode" role="group" aria-label="Approval">
+                            <button type="button" data-v="auto">Auto-route</button>
+                            <button type="button" data-v="suggest_first">Ask me first</button>
+                          </div>
+                        </div>
+                        <div class="field">
+                          <span class="label">Venue</span>
+                          <div class="seg block" data-cfg="dry_run_mode" role="group" aria-label="Venue">
+                            <button type="button" data-v="false">Delta testnet</button>
+                            <button type="button" data-v="true">Dry run</button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+                </aside>
+              </div>
+            </section>
+
+            <!-- Orders --------------------------------------------------------- -->
+            <section class="page" data-page="orders" hidden>
+              <div class="page-head">
+                <div>
+                  <h1>Orders</h1>
+                  <p class="sub">Every alert the router has handled, newest first. Open one to see its full receipt.</p>
+                </div>
+                <div class="head-actions">
+                  <div class="seg" id="ordersFilter" role="group" aria-label="Filter">
+                    <button type="button" data-v="all">All</button>
+                    <button type="button" data-v="filled">Filled</button>
+                    <button type="button" data-v="waiting">Waiting</button>
+                    <button type="button" data-v="stopped">Stopped</button>
                   </div>
-                  <p class="step-summary" id="step1Reason"></p>
-                  <div class="step-meta mono" id="step1Meta"></div>
-                </div>
-
-                <!-- Block 2: Structure Selection (Hero Model #1) -->
-                <div class="step-box" id="step2Box">
-                  <div class="step-head">
-                    <span class="step-index">02</span>
-                    <span class="step-name">Structure Selection</span>
-                    <span class="mono selected-ticker" id="step2Contract">—</span>
-                  </div>
-                  <p class="step-summary" id="step2Rationale"></p>
-                  <div class="step-meta mono" id="step2Meta"></div>
-                  <ul class="rejected-list" id="step2Rejected"></ul>
-                </div>
-
-                <!-- Block 3: Order Execution & Timeout τ Lifecycle (Model #2) -->
-                <div class="step-box" id="step3Box">
-                  <div class="step-head">
-                    <span class="step-index">03</span>
-                    <span class="step-name">Execution &amp; Timeout τ Lifecycle</span>
-                    <span id="step3RouteBadge"></span>
-                  </div>
-                  <div class="exec-kpis mono" id="step3Kpis"></div>
-                  <ol class="lifecycle-list mono" id="step3Lifecycle"></ol>
+                  <button type="button" class="btn btn-danger" data-action="reset"><svg class="i sm"><use href="#i-reset" /></svg>Reset session</button>
                 </div>
               </div>
-
-              <!-- Collapsed-by-Default Deep Dive Accordion -->
-              <details class="tech-accordion" id="techAccordion">
-                <summary>
-                  <span>Technical Scorecard &amp; Live Delta v2 API Trace</span>
-                  <span class="mono acc-meta" id="apiTraceCountLabel">0 API calls</span>
-                </summary>
-
-                <div class="accordion-body">
-                  <div class="sub-heading" id="scorecardHeading">Candidate Scoring Breakdown</div>
-                  <div class="table-wrap" id="scorecardWrap">
-                    <table class="delta-table mono-cells">
-                      <thead>
-                        <tr>
-                          <th>Contract</th>
-                          <th>Type</th>
-                          <th>Score</th>
-                          <th>Lots</th>
-                          <th>Max Loss</th>
-                          <th>θ + ν Drag</th>
-                          <th>L2 Depth</th>
-                          <th>Decision</th>
-                        </tr>
-                      </thead>
-                      <tbody id="scorecardTbody"></tbody>
-                    </table>
-                  </div>
-
-                  <div class="sub-heading" style="margin-top: 14px;">Live Delta Exchange v2 HTTP Trace</div>
+              <div class="orders-layout">
+                <dl class="card strip" id="ordersStrip" style="margin: 0"></dl>
+                <div class="orders-charts" id="ordersCharts" hidden>
+                  <section class="card">
+                    <header class="card-head"><div><h2>What got filled</h2><p>Filled orders by structure, and how their lots executed.</p></div></header>
+                    <div class="card-body"><div id="ordersMix"></div><div id="ordersMakerShare"></div></div>
+                  </section>
+                  <section class="card">
+                    <header class="card-head">
+                      <div><h2>Cost against a market order</h2><p>Last ten fills. Basis points paid, next to what a market order on the perpetual would have cost.</p></div>
+                      <div class="chips"><span class="chip"><i style="background: var(--accent)"></i>Router</span><span class="chip"><i style="background: var(--chart-3)"></i>Market order</span></div>
+                    </header>
+                    <div class="card-body"><div id="ordersCost"></div></div>
+                  </section>
+                </div>
+                <section class="card" id="positionsCard" hidden>
+                  <header class="card-head">
+                    <div>
+                      <h2>Open positions</h2>
+                      <p>What the duplicate guard checks before every new alert.</p>
+                    </div>
+                  </header>
+                  <div class="positions" id="positionsList"></div>
+                </section>
+                <section class="card">
                   <div class="table-wrap">
-                    <table class="delta-table mono-cells">
+                    <table class="table clickable">
                       <thead>
                         <tr>
-                          <th>Method</th>
-                          <th>Endpoint</th>
+                          <th>Order</th>
+                          <th>Time</th>
+                          <th>Signal</th>
                           <th>Status</th>
-                          <th>Latency</th>
-                          <th>Response Summary</th>
+                          <th>Contract</th>
+                          <th class="num">Lots</th>
+                          <th class="num">Max loss</th>
+                          <th>Route</th>
+                          <th class="num">Net cost</th>
+                          <th class="num">Saved</th>
                         </tr>
                       </thead>
-                      <tbody id="apiTraceTbody"></tbody>
+                      <tbody id="ordersBody"></tbody>
                     </table>
                   </div>
+                </section>
+              </div>
+            </section>
+
+            <!-- Markets -------------------------------------------------------- -->
+            <section class="page" data-page="markets" hidden>
+              <div class="page-head">
+                <div>
+                  <h1>Markets</h1>
+                  <p class="sub">The live book the router scores against: Delta tickers, L2 depth and 30 days of hourly candles.</p>
                 </div>
-              </details>
-            </div>
-          </div>
+                <div class="head-actions">
+                  <div class="seg" id="marketSwitch" role="group" aria-label="Underlying">
+                    <button type="button" data-v="BTCUSD">BTC</button>
+                    <button type="button" data-v="ETHUSD">ETH</button>
+                    <button type="button" data-v="SOLUSD">SOL</button>
+                    <button type="button" data-v="XRPUSD">XRP</button>
+                  </div>
+                  <button type="button" class="btn btn-secondary" data-action="refresh-market"><svg class="i sm"><use href="#i-refresh" /></svg><span id="marketAge">Refresh</span></button>
+                </div>
+              </div>
+              <div id="marketHost"></div>
+            </section>
+
+            <!-- Models --------------------------------------------------------- -->
+            <section class="page" data-page="models" hidden>
+              <div class="page-head">
+                <div>
+                  <h1>Models</h1>
+                  <p class="sub">What decides each order, and how well it holds up on Delta data it never trained on.</p>
+                </div>
+              </div>
+              <div id="modelsHost"></div>
+            </section>
+
+            <!-- Proof ---------------------------------------------------------- -->
+            <section class="page" data-page="proof" hidden>
+              <div class="page-head">
+                <div>
+                  <h1>Proof</h1>
+                  <p class="sub">Three ways to execute the same alerts, replayed on real Delta 5m candles the fill model never saw.</p>
+                </div>
+              </div>
+              <div id="proofHost"></div>
+            </section>
+          </main>
         </div>
       </div>
-    </section>
+    </div>
 
-    <!-- ================================================================ -->
-    <!-- TAB 2: AUDIT & ORDER LOG                                         -->
-    <!-- ================================================================ -->
-    <section id="tab-audit" class="tab-view">
-      <div class="card">
-        <div class="card-head">
-          <div>
-            <h2 class="card-title">Execution Audit &amp; Order Log</h2>
-            <p class="card-sub">Click any row to inspect its full receipt and live Delta v2 API trace in Router Terminal.</p>
-          </div>
-          <span class="mono muted-text" id="auditSummaryLabel">0 alerts processed</span>
-        </div>
+    <div id="overlayRoot"></div>
+    <div class="toasts" id="toasts" aria-live="polite"></div>
 
-        <div class="table-wrap">
-          <table class="delta-table mono-cells interactive-rows">
-            <thead>
-              <tr>
-                <th>Trade ID</th>
-                <th>Time (UTC)</th>
-                <th>TradingView Signal</th>
-                <th>Status</th>
-                <th>Contract &amp; Lots</th>
-                <th>Max Loss</th>
-                <th>Route</th>
-                <th>Delta Order ID</th>
-                <th>Net Cost</th>
-                <th>Saved vs Mkt</th>
-              </tr>
-            </thead>
-            <tbody id="auditLogTbody">
-              <tr><td colspan="10" class="empty-cell">No webhook alerts recorded yet.</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- ================================================================ -->
-    <!-- TAB 3: LIVE MARKET & COST PROOF                                  -->
-    <!-- ================================================================ -->
-    <section id="tab-market" class="tab-view">
-      <div class="market-stack">
-        <!-- Live Delta Option Chain & IV Regime -->
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <h2 class="card-title">Live Delta Option Chain &amp; IV Regime</h2>
-              <p class="card-sub">Real-time tickers &amp; L2 depth from Delta v2 paired with 30-day realized volatility from <code>/v2/history/candles</code>.</p>
-            </div>
-            <div class="seg-control compact cols-3" id="marketSymbolSwitch">
-              <button type="button" class="seg-opt active" data-mkt="BTCUSD">BTCUSD</button>
-              <button type="button" class="seg-opt" data-mkt="ETHUSD">ETHUSD</button>
-              <button type="button" class="seg-opt" data-mkt="SOLUSD">SOLUSD</button>
-            </div>
-          </div>
-
-          <div class="market-kpi-row">
-            <div class="mkpi">
-              <span class="mkpi-lbl">Live Spot</span>
-              <span class="mkpi-val mono" id="mktSpot">—</span>
-            </div>
-            <div class="mkpi">
-              <span class="mkpi-lbl">Live ATM IV</span>
-              <span class="mkpi-val mono" id="mktAtmIv">—</span>
-            </div>
-            <div class="mkpi">
-              <span class="mkpi-lbl">24h Realized Vol</span>
-              <span class="mkpi-val mono" id="mktRv">—</span>
-            </div>
-            <div class="mkpi">
-              <span class="mkpi-lbl">Empirical IV Rank</span>
-              <span class="mkpi-val mono orange-text" id="mktIvRank">—</span>
-            </div>
-            <div class="mkpi">
-              <span class="mkpi-lbl">Feed Source</span>
-              <span class="mkpi-val mono" id="mktSource" style="font-size: 12px;">—</span>
-            </div>
-          </div>
-
-          <div class="table-wrap" style="margin-top: 14px;">
-            <table class="delta-table mono-cells">
-              <thead>
-                <tr>
-                  <th>Instrument</th>
-                  <th>Structure</th>
-                  <th>Best Bid / Ask</th>
-                  <th>Spread (bps)</th>
-                  <th>L2 Depth (USD)</th>
-                  <th>IV</th>
-                  <th>Delta</th>
-                  <th>Theta / d</th>
-                  <th>Vega</th>
-                </tr>
-              </thead>
-              <tbody id="liveMarketTbody">
-                <tr><td colspan="9" class="empty-cell">Loading live Delta v2 market data…</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- Real-Candle Out-of-Sample Replay Benchmark -->
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <h2 class="card-title">Out-of-Sample Net Execution Cost Benchmark</h2>
-              <p class="card-sub" id="benchSubtitle">Real Delta Exchange 5m candle holdout replay.</p>
-            </div>
-            <span class="mono muted-pill" id="benchDateRange">—</span>
-          </div>
-
-          <div class="legend-row">
-            <span><i class="sw sw-fee"></i> Exchange Fee + 18% GST</span>
-            <span><i class="sw sw-slip"></i> Spread &amp; Impact Slippage</span>
-            <span><i class="sw sw-adv"></i> Missed-Fill / Adverse Selection</span>
-          </div>
-
-          <div class="bars-box" id="benchmarkBars"></div>
-
-          <div class="table-wrap" style="margin-top: 14px;">
-            <table class="delta-table mono-cells">
-              <thead>
-                <tr>
-                  <th>Policy</th>
-                  <th>Fees + 18% GST</th>
-                  <th>Spread &amp; Slippage</th>
-                  <th>Missed / Adv. Sel.</th>
-                  <th>Total Net Cost</th>
-                  <th>Fill Rate</th>
-                  <th>Maker Share</th>
-                  <th>vs Always Market</th>
-                </tr>
-              </thead>
-              <tbody id="benchmarkTbody"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- Value for Delta Exchange (Derived from Real-Candle Replay) -->
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <h2 class="card-title">Value for Delta Exchange</h2>
-              <p class="card-sub" id="impactHeadline">Exchange-level volume, retention, and liquidity gains computed from the holdout replay.</p>
-            </div>
-            <span class="env-badge">ALGOHUB NATIVE</span>
-          </div>
-
-          <div class="impact-grid">
-            <div class="mkpi">
-              <span class="mkpi-lbl">Options / Spread Flow Unlocked</span>
-              <span class="mkpi-val mono orange-text" id="impOptionsUnlock">—</span>
-              <span class="mkpi-foot">vs 0% on TradingView webhooks today</span>
-            </div>
-            <div class="mkpi">
-              <span class="mkpi-lbl">Trader Execution Cost Cut</span>
-              <span class="mkpi-val mono green-text" id="impCostCut">—</span>
-              <span class="mkpi-foot">Reduces fee bleed &amp; improves retention</span>
-            </div>
-            <div class="mkpi">
-              <span class="mkpi-lbl">Passive Maker Liquidity Share</span>
-              <span class="mkpi-val mono" id="impMakerShare">—</span>
-              <span class="mkpi-foot">Deepens books vs blind market blasts</span>
-            </div>
-            <div class="mkpi">
-              <span class="mkpi-lbl">100x Round-Trip Margin Saved</span>
-              <span class="mkpi-val mono green-text" id="impMarginSaved">—</span>
-              <span class="mkpi-foot">Less early account wipeout per trade</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <script src="/static/app.js"></script>
-</body>
+    <script src="/static/charts.js?v=4.0.2"></script>
+    <script src="/static/app.js?v=4.0.2"></script>
+  </body>
 </html>

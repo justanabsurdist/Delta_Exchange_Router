@@ -1,91 +1,192 @@
-# Delta Execution Router
+# Execution Router
 
-**Team Lorem Ipsum** — Himanshu Sharma (GSFC) · Dheer Shah (GSFC) · Tatva Shah (GSFC) · Taksh Mistry (IIT Guwahati)  
-**Competition:** Delta Exchange × Techfest IIT Bombay 2026–27 — *The Algo Trading Innovation Challenge* (Finals)  
-**Selected AlgoHub Features (2 of 6):** **Trading Bot (TradingView Webhooks)** + **APIs**
+**TradingView decides what to trade. Execution Router decides how to trade it on Delta Exchange.**
 
----
+A TradingView alert today becomes one thing on Delta: a market order on a perpetual. Execution Router sits inside AlgoHub's Trading Bot and turns the same alert into the right contract, the right size and the right order type. It checks your account first, scores vertical spreads, options and the perpetual on live implied volatility, and then decides whether to rest as maker or cross as taker. Every decision comes back as a receipt you can read.
 
-## Executive Performance Snapshot
+Built by **Team Lorem Ipsum** for *The Algo Trading Innovation Challenge*, Delta Exchange × Techfest IIT Bombay 2026–27 (finals). Himanshu Sharma (GSFC), Dheer Shah (GSFC), Tatva Shah (GSFC) and Taksh Mistry (IIT Guwahati). AlgoHub features used: **Trading Bot (TradingView webhooks)** and **APIs**.
 
-| Metric | Current Webhook (Always Market) | Delta Execution Router | Delta / Impact |
-| :--- | :---: | :---: | :--- |
-| **Net Execution Cost (One-Way)** | `8.45 bps` | **`5.62 bps`** | **`-33.5%` to `-34.0%`** cost reduction |
-| **Missed-Fill / Adverse-Selection Drag** | `4.64 bps` *(Naive Maker)* | **`0.56 bps`** | **`-87.9%`** vs. Naive Maker-Only |
-| **Effective Fill Completion Rate** | `80.0%` *(Naive Maker)* | **`100.0%`** | Zero stale unfilled resting limits |
-| **Options & Spread Flow Unlocked** | `0%` *(Perpetuals only)* | **`64.0%`** | Routes eligible alerts into `CS-`/`PS-` |
-| **100x Round-Trip Margin Saved** | `11.8%` fee+GST bleed | **`+5.7%` margin preserved** | Cuts per-trade leverage bleed nearly in half |
-| **Out-of-Sample Fill Model Accuracy** | N/A | **`85.4%`** | Trained on `2,880` real Delta 5m candles |
-| **Local Inference & Gate Latency** | N/A | **`< 15 ms`** | Pure CPU (`scikit-learn`), zero LLM/GPU cost |
+![The route page: a test alert, its receipt, and the trader's rules](docs/images/route.png)
 
----
+## The result
 
-## 1. The Gap & End-to-End Trader Journey
+Replayed out of sample on 846 alerts built from real Delta 5m candles (BTCUSD and ETHUSD, 16 to 17 Dec 2026), with a maker timeout of 6 seconds:
 
-Delta Exchange’s current TradingView webhook is a stateless, one-way pipe locked to **perpetual market orders**:
-- **0% options/spreads access:** TradingView charts (`DELTAIN:BTCUSD.P`) expose perpetuals only—locking webhook traders out of defined-risk options (`C-`/`P-`) and atomic vertical spreads (`CS-`/`PS-`).
-- **Forced taker bleed:** Every alert pays `0.05% + 18% GST` taker fee on full notional plus full bid-ask cross (`11.8%` of starting margin per 100x round trip in fees + GST alone).
-- **Stateless position desync:** TradingView cannot read live Delta positions or free margin—missed alerts or manual closes trigger duplicate double-downs.
-- **No dynamic sizing or timeout management:** Hardcoded integer lot sizes ignore wallet equity, while passive limits go stale without exchange-side timeout supervision.
+| | Today's webhook | Maker only | **Execution Router** |
+| :-- | --: | --: | --: |
+| Fees and 18% GST | 5.90 bps | 1.92 bps | **3.50 bps** |
+| Spread and slippage | 2.58 bps | 0.21 bps | **1.58 bps** |
+| Missed fills and adverse selection | 0.00 bps | 4.58 bps | **0.62 bps** |
+| **Net cost per one-way trade** | 8.48 bps | 6.71 bps | **5.70 bps** |
+| Fill rate | 100% | 81.3% | **100%** |
+| Cost against today's webhook | baseline | −20.9% | **−32.8%** |
 
-**Delta Execution Router** sits natively inside **AlgoHub › Trading Bot**. TradingView owns directional intent (`symbol · side · horizon · urgency`), and Delta’s backend executes a 3-stage pipeline:
-1. **Stage 1 — Deterministic Pre-Trade Gate (Zero ML):** Queries live Delta `v2` margined positions (`GET /v2/positions/margined`), open resting orders (`GET /v2/orders?state=open`), and balances (`GET /v2/wallet/balances`). Deterministically blocks duplicate same-side exposure and enforces `max_risk_usd` + margin floor.
-2. **Stage 2 — Hero Model #1 (Payoff & IV-Regime Structure Selector):** Pulls live perpetuals, option chains (`GET /v2/tickers`), multi-level option L2 orderbooks (`GET /v2/l2orderbook`), and 30-day hourly candles (`GET /v2/history/candles`) to compute live 24h realized volatility and empirical IV Rank. Scores **Vertical Spreads (`CS-`/`PS-`)**, **Outright Options (`C-`/`P-`)**, and **Perpetuals (`.P`)** on risk-adjusted expected payoff minus Theta/Vega drag, fees + 18% GST, spread cost, and tail-risk penalty. Sizes integer lots strictly inside `max_risk_usd` and reverts to the Perpetual when option depth is thin (e.g., `SOLUSD`, `XRPUSD`).
-3. **Stage 3 — Model #2 (Adaptive Fill-Probability & Adverse-Selection Router):** A calibrated `GradientBoostingClassifier` + `GradientBoostingRegressor` (`85.4%` holdout fill accuracy across `2,880` real Delta 5m candles) evaluates live L2 spread, top-5 book imbalance, and urgency. Calm regimes route to **Maker Peg** (`post_only` limit polled via `GET /v2/orders/{id}` through timeout $\tau$, with exact partial-fill accounting, `DELETE /v2/orders` cancellation, `PUT /v2/orders` edit support, and a **No-Chase slippage cap** vs. remainder Taker conversion); urgent breakouts cross immediately via **Taker**.
+What that means in practice:
 
-### Three Levels of Explicit Trader Control (Zero Silent Overrides)
-1. **Mode Toggle:** `Direct Perpetual` (legacy market order) vs. `Execution Router`.
-2. **Mandate & Guardrails:** Configurable `Max Loss / Trade ($)`, `Allowed Instruments` toggles (restricting to Perpetuals keeps Desync + Maker/Taker optimization active without changing contracts), `Maker Timeout τ (s)`, `Max Drift Cap (bps)`, and `On Timeout τ` (`Taker Remainder` vs. `Strict Maker Cancel`).
-3. **Autonomy (`Auto-Route` vs. `Suggest First`):** In `Suggest First`, execution pauses on the **Execution Audit Card** for one-click **Confirm Recommended**, **Override → Plain Perpetual**, or **Cancel**.
+- **32.8% less** paid to execute each alert, and every alert still fills.
+- **61%** of alerts move into Delta's options and spread books when IV allows it. Today that number is zero, because TradingView charts only expose perpetuals.
+- **28%** of router orders rest on the book as maker, adding liquidity where a market order would take it away.
+- **5.6% of starting margin** kept per round trip at 100x leverage, where every basis point is a percent of margin and a round trip pays it twice.
+- The fill model is **86.9% accurate** on the holdout, runs on CPU in a few milliseconds and needs no GPU or LLM.
 
----
+These numbers come from `GET /api/replay-benchmark` and move a little each time you refresh the candles and retrain. The Proof page in the app reruns the replay live as you drag the timeout.
 
-## 2. Quantified Value for Delta Exchange
+## How it works
 
-Evaluated strictly out-of-sample on **841 chronological holdout 5m bars** from Delta Exchange `GET /v2/history/candles` (`BTCUSD` + `ETHUSD`):
-
-| Execution Policy | Fees + 18% GST | Spread & Slippage | Missed-Fill / Adv. Sel. | Total Net Cost | Fill Rate | Maker Share | vs. Market |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Current Webhook (Always Market)** | `5.90 bps` | `2.55 bps` | `0.00 bps` | **`8.45 bps`** | `100.0%` | `0.0%` | Baseline |
-| **Naive Maker-Only (Passive Limit)** | `1.89 bps` | `0.20 bps` | `4.64 bps` | **`6.73 bps`** | `80.0%` | `100.0%` | `-20.4%` |
-| **Delta Execution Router (Adaptive)** | `3.47 bps` | `1.58 bps` | `0.56 bps` | **`5.62 bps`** | `100.0%` | `26.6%` | **`-33.5%`** |
-
-### Exchange-Level Scale Scenario (Illustrative Cohort: 1,000 Active Webhook Traders × 10 Alerts/Day)
-- **+6,400 daily Options & Spread orders unlocked:** Converts `64%` of eligible directional webhook volume from perpetual-only into Delta’s Options and `CS-`/`PS-` Spread books (vs. `0` today), compounding options liquidity and spread turnover.
-- **+2,660 daily passive Maker orders added to Delta books:** Shifts over a quarter of aggressive market blasts into resting Maker liquidity, tightening exchange-wide spreads.
-- **Higher Trader LTV & 90-Day Retention:** Cutting net execution bleed by `33.5%`–`34.0%` (`~5.7%` margin saved per 100x round trip) and capping downside via vertical spreads slows early account wipeouts (SEBI FY26: `87.7%` retail F&O loss rate), extending active trading lifespan and cumulative fee revenue.
-- **Zero Relay Leakage & Ship-Ready Footprint:** Native FastAPI service on existing Delta `v2` REST/WebSocket APIs—eliminates third-party webhook key sharing with zero GPU, LLM, or matching-engine changes required.
-
----
-
-## 3. Architecture & Live Delta `v2` API Surface
-
-```text
-TradingView Alert (JSON) ──► POST /webhook/tradingview (FastAPI)
-                               ├─ 01 Pre-Trade Gate ───► GET /v2/positions/margined, /v2/orders, /v2/wallet/balances
-                               ├─ 02 Structure Scorer ─► GET /v2/tickers, /v2/l2orderbook, /v2/products, /v2/history/candles
-                               ├─ 03 Adaptive Router ──► POST /v2/orders ──► poll GET /v2/orders/{id} (τ)
-                               │                            └─ on τ expiry: DELETE /v2/orders (+ PUT / remainder market)
-                               └─ 04 Audit Receipt + Live HTTP Trace ──► Delta Exchange Dark Terminal UI
+```mermaid
+flowchart LR
+    TV["TradingView alert<br/>symbol, side, horizon, urgency"] --> G
+    subgraph Router["Execution Router"]
+        G["1. Account check<br/>no ML"] -->|passed| S["2. Structure<br/>payoff and IV regime"]
+        S --> E["3. Execution<br/>fill probability"]
+    end
+    G -->|blocked| R["Receipt"]
+    E --> D["Delta Exchange v2<br/>POST /v2/orders"]
+    E --> R
 ```
 
-Every Execution Audit Card records the live outbound Delta `v2` HTTP trace (`method`, `endpoint`, status code, latency in ms) and exposes a collapsible candidate scorecard.
+**1. Account check.** A deterministic gate with no model in it. It reads your margined positions, open orders and wallet from Delta (`/v2/positions/margined`, `/v2/orders?state=open`, `/v2/wallet/balances`). It blocks a second alert on the same side as a position you already hold, because TradingView cannot see your account and will happily send the same signal twice. It also blocks the trade if free margin would fall under 20% of equity, and scales risk down on small wallets.
 
----
+**2. Structure.** The router pulls the perpetual, the option chain and L2 books (`/v2/tickers`, `/v2/l2orderbook`, `/v2/products`) and 30 days of hourly candles (`/v2/history/candles`) to work out 24h realized volatility and an IV rank. It scores a vertical spread (`CS-`/`PS-`), an outright option (`C-`/`P-`) and the perpetual (`.P`) on expected payoff after theta, vega, fees with GST, spread cost and a tail-risk penalty, and sizes whole lots inside your max loss. If option books are thinner than your minimum depth, as with SOL and XRP today, it falls back to the perpetual.
 
-## 4. Run Locally & Deploy
+**3. Execution.** A gradient-boosted classifier predicts the chance a passive order fills within the timeout τ, and a regressor predicts the adverse move if it does. Calm books get a post-only maker order, which the router polls and manages until τ runs out. Then it either takes the rest as taker or cancels, whichever you chose, and it never chases price past your drift cap. Breakouts cross immediately.
+
+More detail, including model features, the cost model and every fallback, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## You stay in control
+
+The router only acts inside rules you set, and it never overrides them silently.
+
+- **Mode.** *Router* uses the full pipeline. *Direct perpetual* behaves exactly like today's webhook, with the duplicate guard still on.
+- **Risk.** Max loss per trade, minimum option book depth, and which instruments are allowed. Turning everything off except perpetuals keeps the account check and maker/taker routing without ever touching options.
+- **Patience.** Maker timeout τ, maximum price drift, and what happens when τ runs out.
+- **Approval.** *Auto-route*, or *Ask me first*, which pauses every order on its receipt with three buttons: place it, switch to the plain perpetual, or dismiss it.
+
+## The app
+
+Five pages, one sidebar, a command palette on <kbd>Ctrl</kbd> <kbd>K</kbd> and Linear-style <kbd>G</kbd> then letter navigation. Light and dark themes follow your system. Every chart is hand-drawn SVG with a crosshair or hover readout, and animates in once, then morphs when its data changes.
+
+| Page | What it is for |
+| :-- | :-- |
+| **Route** | Send a test alert exactly as TradingView would, watch it move through the three stages, and read the receipt. Option picks come with a profit-and-loss-at-expiry chart against the perpetual. Your rules sit beside it and save as you change them. |
+| **Orders** | Every alert this session, what got filled by structure, each fill's cost next to a market order, and the positions the duplicate guard checks against. Open any row for its full receipt. |
+| **Markets** | The live Delta book the router scores against, a 24-hour GARCH(1,1) price cone, realised against modelled volatility, a 4-hour direction call with its holdout score, and the Delta API calls behind the page. |
+| **Models** | The fill model's maker-or-taker decision map over spread and timeout, its calibration on the holdout, what each model looks at, and the Delta fee schedule it prices against. |
+| **Proof** | The replay above, with a timeout slider that reruns it live: cost breakdown, cumulative savings alert by alert, the cost distribution and its tail. |
+
+![Markets in dark mode: the price cone for the next 24 hours, and the direction gauge](docs/images/markets-dark.png)
+
+<p>
+  <img src="docs/images/models.png" alt="Models page: the fill model's maker region over spread and timeout" width="49%" />
+  <img src="docs/images/proof.png" alt="Proof page: cumulative savings against market orders" width="49%" />
+</p>
+
+<p>
+  <img src="docs/images/receipt-dark.png" alt="A receipt in dark mode with the profit and loss at expiry of the chosen spread" width="49%" />
+  <img src="docs/images/orders.png" alt="Orders page with the structure mix and each fill's cost against a market order" width="49%" />
+</p>
+
+<p>
+  <img src="docs/images/volatility.png" alt="Realised volatility against GARCH and EWMA, and the cone backtest" width="74%" />
+  <img src="docs/images/mobile-dark.png" alt="The markets page on a phone" width="24%" />
+</p>
+
+The design rules behind the interface are in [docs/DESIGN.md](docs/DESIGN.md).
+
+## Run it
+
+You need Python 3.12.
 
 ```bash
-cd delta-execution-router
 python3 -m venv .venv
 ./.venv/bin/pip install -r requirements.txt
-cp .env.example .env                    # set DELTA_API_KEY & DELTA_API_SECRET
+cp .env.example .env            # add DELTA_API_KEY and DELTA_API_SECRET for the testnet
 
-./.venv/bin/python -m backend.train_router   # optional: refresh Delta 5m candles & retrain
-./.venv/bin/uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload
+./.venv/bin/uvicorn backend.main:app --port 8000 --reload
 ```
 
-- **Dashboard:** `http://localhost:8000` · **Swagger Docs:** `http://localhost:8000/docs` · **Tests (`8/8` passing):** `./.venv/bin/pytest -v`
-- **Cloud Deployment (`Dockerfile` & `Procfile` included):**
-  - *Fix 1 (Any cloud region — Render / Railway / Fly.io):* Public endpoints (`tickers`, `l2orderbook`, `products`, `history/candles`) run keyless with automatic fallback to `https://api.india.delta.exchange`; set `DRY_RUN_MODE=true` for zero-IP-restriction judge demos.
-  - *Fix 2 (Live private orders — AWS Lightsail / EC2 Mumbai `ap-south-1`):* Attach a static Indian IP, whitelist it under Delta **API Keys → Edit**, and run with `DRY_RUN_MODE=false`.
+Open <http://localhost:8000>. Interactive API docs are at <http://localhost:8000/docs>.
+
+| Task | Command |
+| :-- | :-- |
+| Run the tests (8 acceptance tests) | `./.venv/bin/pytest` |
+| Refresh the candles and retrain the fill model | `./.venv/bin/python -m backend.train_router` |
+| Run without touching the exchange | set `DRY_RUN_MODE=true` in `.env`, or pick *Dry run* under Your rules |
+
+### Settings
+
+| Variable | Default | Meaning |
+| :-- | :-- | :-- |
+| `DELTA_BASE_URL` | `https://cdn-ind.testnet.deltaex.org` | Where orders and private reads go. |
+| `DELTA_PUBLIC_MARKET_URL` | `https://api.india.delta.exchange` | Fallback for public market data when the testnet is unreachable. |
+| `DELTA_API_KEY`, `DELTA_API_SECRET` | none | Testnet API key. Without one, orders are simulated against the live book. |
+| `DRY_RUN_MODE` | `false` | Start in dry run: live quotes, simulated orders. |
+
+### Deploy
+
+A `Dockerfile` and a `Procfile` are included, and the app listens on `$PORT`.
+
+- **Any region** (Render, Railway, Fly.io). Public market endpoints need no key and fall back to Delta's public API. Set `DRY_RUN_MODE=true` so nothing depends on IP whitelisting.
+- **Live testnet orders.** Delta API keys are tied to whitelisted IPs. Run on a host with a static Indian IP (for example AWS Lightsail or EC2 in `ap-south-1`), add that IP under API Keys in Delta, and set `DRY_RUN_MODE=false`.
+
+## Connect TradingView
+
+1. Copy the webhook URL from the sidebar. It is `https://<your-host>/webhook/tradingview`.
+2. In a TradingView alert, turn on *Webhook URL* and paste it.
+3. Set the message to plain JSON. Only `symbol` and `side` are required.
+
+```json
+{
+  "symbol": "{{ticker}}",
+  "side": "buy",
+  "horizon": "4h",
+  "urgency": "moderate"
+}
+```
+
+`symbol` accepts `DELTAIN:BTCUSD.P`, `BTCUSD.P`, `BTCUSD` or `BTC`. `side` accepts `buy`, `sell`, `long` or `short`. `horizon` is one of `15m`, `1h`, `4h` or `1d`, and `urgency` is `low`, `moderate` or `breakout`. An optional `qty_hint` fixes the lot count.
+
+## API
+
+| Method | Path | What it does |
+| :-- | :-- | :-- |
+| `POST` | `/webhook/tradingview` | Route an alert and return its receipt. |
+| `GET` | `/api/audit-log` | All receipts this session, newest first. |
+| `POST` | `/api/audit-log/{trade_id}/approval` | Resolve a paused order: `approve_recommended`, `override_perpetual` or `reject`. |
+| `POST` | `/api/audit-log/reset` | Clear the log and close simulated positions. On the testnet it also cancels demo orders and flattens demo positions. |
+| `GET`, `POST` | `/api/config` | Read or replace your rules. |
+| `GET` | `/api/live-market/{symbol}` | Spot, IV rank, and the scored perpetual, spreads and options. |
+| `GET` | `/api/replay-benchmark?timeout_sec=6` | The out-of-sample replay for a given τ. |
+| `GET` | `/api/replay-benchmark/curve?timeout_sec=6` | Cumulative savings in time order, cost histograms and percentiles for the same replay. |
+| `GET` | `/api/forecast/{symbol}` | GARCH(1,1) volatility and 24-hour price cone, its coverage backtest, and the 4-hour direction model, from 30 days of Delta hourly candles. |
+| `GET` | `/api/models/insights?category=perpetual` | The fill model's decision surface, holdout calibration and feature importances. |
+| `GET` | `/api/health` | Delta connectivity, wallet, session positions and model metrics. |
+
+Each receipt carries the outbound Delta v2 calls it made, with method, path, status and latency.
+
+## Layout
+
+```text
+backend/
+  main.py               FastAPI app, webhook pipeline, receipts
+  pre_trade_gate.py     Stage 1: duplicate guard and margin floor
+  structure_selector.py Stage 2: payoff and IV-regime scoring
+  execution_router.py   Stage 3: fill model and maker/taker decision
+  delta_client.py       Delta v2 REST client, signing, order lifecycle, fallbacks
+  market_history.py     Candle download and cache
+  train_router.py       Builds samples from real candles and trains the fill model
+  replay_benchmark.py   Out-of-sample replay of the three policies, and its savings curve
+  forecasting.py        GARCH(1,1) cone, EWMA, and the 4-hour direction model
+  model_insights.py     Fill model decision surface, calibration and importances
+  schemas.py            Request and response models
+frontend/
+  index.html            App shell
+  static/styles.css     Design tokens and components
+  static/charts.js      Dependency-free SVG charts: line, band, heatmap, histogram, donut, gauge
+  static/app.js         Pages, receipt, command palette, shortcuts
+docs/
+  ARCHITECTURE.md       How the pipeline works, in depth
+  DESIGN.md             The interface's design system
+tests/
+  test_acceptance.py    End-to-end scenarios against the API
+```

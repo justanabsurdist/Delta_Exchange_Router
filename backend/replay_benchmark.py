@@ -24,6 +24,47 @@ class ReplayBenchmarkEngine:
             train_and_save_router_model(MODEL_PATH)
         self._bundle = joblib.load(MODEL_PATH)
 
+    def run_curve(self, maker_timeout_sec: float = 6.0, points: int = 180) -> dict:
+        """
+        Cumulative cost saved against the always-market webhook, alert by alert in time order, plus the
+        distribution of per-alert costs for each policy. Same holdout and cost model as run_benchmark.
+        """
+        self.run_benchmark(maker_timeout_sec=maker_timeout_sec)
+        s = self._series
+        order = np.argsort(s["times"], kind="stable")
+        times = s["times"][order]
+        mkt, naive, router = s["market"][order], s["naive"][order], s["router"][order]
+        cum_router = np.cumsum(mkt - router)
+        cum_naive = np.cumsum(mkt - naive)
+        n = len(times)
+        idx = np.unique(np.linspace(0, n - 1, min(points, n)).astype(int))
+
+        edges = np.arange(0.0, 26.0, 1.0)
+        def hist(arr: np.ndarray) -> list[int]:
+            return np.histogram(np.clip(arr, 0.0, edges[-1] - 1e-9), bins=edges)[0].astype(int).tolist()
+
+        return {
+            "timeout_sec": maker_timeout_sec,
+            "n": int(n),
+            "holdout_date_range": s["holdout_date_range"],
+            "curve": [
+                {"t": int(times[i]), "router": round(float(cum_router[i]), 2), "naive": round(float(cum_naive[i]), 2), "i": int(i + 1)}
+                for i in idx
+            ],
+            "total_saved_bps": round(float(cum_router[-1]), 1) if n else 0.0,
+            "win_rate": round(float(np.mean(router < mkt)), 4) if n else 0.0,
+            "histogram": {
+                "edges": edges.tolist(),
+                "market": hist(mkt),
+                "naive": hist(naive),
+                "router": hist(router),
+            },
+            "percentiles": {
+                name: {q: round(float(np.percentile(arr, int(q[1:]))), 2) for q in ("p50", "p90", "p99")}
+                for name, arr in (("market", mkt), ("naive", naive), ("router", router))
+            },
+        }
+
     def run_benchmark(self, maker_timeout_sec: float = 6.0) -> ReplayBenchmarkResponse:
         ds = build_samples_from_real_candles(("BTCUSD", "ETHUSD"), timeout_override=maker_timeout_sec)
         X_hold = ds["hold_X"]
@@ -94,6 +135,15 @@ class ReplayBenchmarkEngine:
         )
         r_total = r_fees + r_slip + r_missed_adv
 
+        self._series = {
+            "times": ds["hold_times"],
+            "market": mkt_total,
+            "naive": naive_total,
+            "router": r_total,
+            "maker": (~choose_taker) & yf_hold,
+            "holdout_date_range": ds["holdout_date_range"],
+        }
+
         mkt_mean = float(np.mean(mkt_total))
         naive_mean = float(np.mean(naive_total))
         router_mean = float(np.mean(r_total))
@@ -101,7 +151,7 @@ class ReplayBenchmarkEngine:
         policies = [
             PolicyCostBreakdown(
                 policy_id="always_market",
-                policy_name="Current Webhook (Always Market)",
+                policy_name="Today's webhook (always market)",
                 fees_and_gst_bps=round(float(np.mean(mkt_fees)), 2),
                 spread_and_slippage_bps=round(float(np.mean(mkt_slip)), 2),
                 missed_fill_and_adverse_bps=round(float(np.mean(mkt_missed_adv)), 2),
@@ -109,11 +159,11 @@ class ReplayBenchmarkEngine:
                 fill_rate_pct=100.0,
                 maker_share_pct=0.0,
                 savings_vs_market_pct=0.0,
-                summary="100% fill certainty, but pays 0.05% + 18% GST taker fee and full spread cross on every alert.",
+                summary="Always fills, but pays the 0.05% taker fee plus 18% GST and crosses the full spread on every alert.",
             ),
             PolicyCostBreakdown(
                 policy_id="naive_maker",
-                policy_name="Naive Maker-Only (Passive Limit)",
+                policy_name="Maker only (passive limit)",
                 fees_and_gst_bps=round(float(np.mean(naive_fees)), 2),
                 spread_and_slippage_bps=round(float(np.mean(naive_slip)), 2),
                 missed_fill_and_adverse_bps=round(float(np.mean(naive_missed_adv)), 2),
@@ -121,11 +171,11 @@ class ReplayBenchmarkEngine:
                 fill_rate_pct=round(float(np.mean(yf_hold)) * 100.0, 1),
                 maker_share_pct=100.0,
                 savings_vs_market_pct=round(((mkt_mean - naive_mean) / mkt_mean) * 100.0, 1),
-                summary="Lower fees on calm fills, but misses momentum bars on real Delta 5m candles.",
+                summary="Cheap when it fills, but misses the bars where price runs away, which are the ones that matter.",
             ),
             PolicyCostBreakdown(
                 policy_id="delta_execution_router",
-                policy_name="Delta Execution Router (Adaptive)",
+                policy_name="Execution Router (adaptive)",
                 fees_and_gst_bps=round(float(np.mean(r_fees)), 2),
                 spread_and_slippage_bps=round(float(np.mean(r_slip)), 2),
                 missed_fill_and_adverse_bps=round(float(np.mean(r_missed_adv)), 2),
@@ -134,8 +184,8 @@ class ReplayBenchmarkEngine:
                 maker_share_pct=round(float(np.mean((~choose_taker) & yf_hold)) * 100.0, 1),
                 savings_vs_market_pct=round(((mkt_mean - router_mean) / mkt_mean) * 100.0, 1),
                 summary=(
-                    f"Routes CS-/PS- Maker in calm regimes, crosses breakouts proactively, "
-                    f"and bounds unfilled remainder via timeout τ={maker_timeout_sec:.1f}s."
+                    f"Rests as maker when the book is calm, crosses on breakouts, and caps the wait "
+                    f"for an unfilled remainder at τ = {maker_timeout_sec:.1f}s."
                 ),
             ),
         ]
@@ -153,20 +203,21 @@ class ReplayBenchmarkEngine:
             maker_liquidity_share_pct=maker_share_pct,
             roundtrip_margin_saved_100x_pct=rt_margin_saved_100x,
             headline=(
-                f"Unlocks {options_unlock_pct:.0f}% of TradingView webhook flow into Delta Options/Spreads (vs 0% today) "
-                f"while cutting trader execution friction by {trader_cost_cut_pct:.1f}%."
+                f"Moves {options_unlock_pct:.0f}% of TradingView webhook flow into Delta options and spreads (0% today) "
+                f"and cuts what traders pay to execute by {trader_cost_cut_pct:.1f}%."
             ),
         )
 
         return ReplayBenchmarkResponse(
             sample_size=n_alerts,
-            dataset_source="Real Delta Exchange /v2/history/candles (5m BTCUSD + ETHUSD Chronological 30% Holdout)",
+            dataset_source="Real Delta Exchange 5m candles (BTCUSD and ETHUSD, /v2/history/candles), final 30% held out in time order",
             date_range_utc=ds["holdout_date_range"],
-            leverage_reference="One-way underlying notional bps (includes 18% Indian GST on Delta exchange fees)",
+            leverage_reference="Basis points of one-way underlying notional, including 18% GST on Delta fees",
             policies=policies,
             exchange_impact=exchange_impact,
             methodology_note=(
-                "Evaluated strictly out-of-sample on the final 30% of real Delta Exchange 5m bars. "
-                "Net Execution Cost = Exchange Fee + 18% GST + Spread/Impact Slippage + Missed-Fill / Adverse-Selection Cost."
+                "Scored only on the final 30% of real Delta Exchange 5m bars, which the fill model never saw in training. "
+                "Net execution cost is the exchange fee plus 18% GST, plus spread and impact slippage, plus the cost of missed "
+                "fills and adverse selection."
             ),
         )

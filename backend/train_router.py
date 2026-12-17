@@ -133,6 +133,7 @@ def build_samples_from_real_candles(
         "hold_yf": np.asarray(hold_yf, dtype=int),
         "hold_ya": np.asarray(hold_ya, dtype=float),
         "hold_spread_bps": np.asarray(hold_spread_bps, dtype=float),
+        "hold_times": np.asarray(hold_times, dtype=int),
         "total_bars": total_bars_used,
         "symbols": list(symbols),
         "full_date_range": f"{_fmt_iso(min_ts)} -> {_fmt_iso(max_ts)}" if min_ts else "N/A",
