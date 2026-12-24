@@ -1,0 +1,220 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+  <defs>
+    <style>
+      .bg { fill: #0c1317; }
+      .card { fill: #131c22; stroke: #22303a; stroke-width: 1.2; }
+      .subcard { fill: #0f171c; stroke: #1e2c35; stroke-width: 1; }
+      .sans { font-family: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+      .mono { font-family: "IBM Plex Mono", "JetBrains Mono", Menlo, Consolas, monospace; }
+      .title { fill: #f1f5f8; font-size: 24px; font-weight: 700; letter-spacing: -0.3px; }
+      .subtitle { fill: #8fa3b0; font-size: 13px; font-weight: 400; }
+      .eyebrow { fill: #f0b04a; font-size: 11px; font-weight: 700; letter-spacing: 1.1px; }
+      .card-title { fill: #e6eef2; font-size: 15px; font-weight: 700; }
+      .card-sub { fill: #7f95a3; font-size: 11.5px; }
+      .kpi-val { font-size: 30px; font-weight: 700; letter-spacing: -0.6px; }
+      .kpi-lbl { fill: #9fb2be; font-size: 12px; font-weight: 600; }
+      .kpi-foot { fill: #6e8492; font-size: 11px; }
+      .bar-lbl { fill: #dde6ec; font-size: 13px; font-weight: 600; }
+      .bar-sub { fill: #7b909e; font-size: 11px; }
+      .bar-num { fill: #ffffff; font-size: 11.5px; font-weight: 600; }
+      .bar-tot { font-size: 15px; font-weight: 700; }
+      .tbl-hdr { fill: #8ea2af; font-size: 11px; font-weight: 600; }
+      .tbl-cell { fill: #dce5eb; font-size: 11.5px; }
+      .petrol { fill: #24a89c; }
+      .saffron { fill: #f0b04a; }
+      .coral { fill: #e05a5a; }
+      .slate { fill: #5e7482; }
+      .blue { fill: #3b82b8; }
+      .ink { fill: #f1f5f8; }
+    </style>
+  </defs>
+
+  <!-- Background -->
+  <rect class="bg" width="1280" height="720" />
+
+  <!-- Top Header -->
+  <text x="36" y="42" class="sans eyebrow">DELTA EXECUTION ROUTER · EMPIRICAL PERFORMANCE SUMMARY</text>
+  <text x="36" y="72" class="sans title">Out-of-Sample Execution Performance &amp; Exchange Impact</text>
+  <text x="36" y="94" class="sans subtitle">Evaluated strictly out-of-sample on 846 unseen directional alerts from 2,880 real Delta Exchange 5m candles (BTCUSD &amp; ETHUSD, τ = 6s)</text>
+
+  <!-- Right Top Pill -->
+  <rect x="978" y="34" width="266" height="44" rx="8" class="card" />
+  <circle cx="998" cy="56" r="5" class="petrol" />
+  <text x="1012" y="53" class="mono" fill="#e6eef2" font-size="12" font-weight="600">Delta v2 Real Candles</text>
+  <text x="1012" y="69" class="mono" fill="#7f95a3" font-size="10.5">CPU &lt; 15 ms · Zero GPU / LLM</text>
+
+  <!-- 4 Top KPI Cards -->
+  <!-- KPI 1 -->
+  <rect x="36" y="114" width="288" height="106" rx="10" class="card" />
+  <rect x="36" y="114" width="288" height="3" rx="1.5" class="petrol" />
+  <text x="54" y="140" class="sans kpi-lbl">Net Execution Cost Cut</text>
+  <text x="54" y="180" class="mono kpi-val petrol">−32.8%</text>
+  <text x="54" y="203" class="sans kpi-foot">5.70 bps vs 8.48 bps (Always Market)</text>
+
+  <!-- KPI 2 -->
+  <rect x="342" y="114" width="288" height="106" rx="10" class="card" />
+  <rect x="342" y="114" width="288" height="3" rx="1.5" class="saffron" />
+  <text x="360" y="140" class="sans kpi-lbl">Options / Spread Flow Unlocked</text>
+  <text x="360" y="180" class="mono kpi-val saffron">61.0%</text>
+  <text x="360" y="203" class="sans kpi-foot">vs 0% on TradingView webhooks today</text>
+
+  <!-- KPI 3 -->
+  <rect x="648" y="114" width="288" height="106" rx="10" class="card" />
+  <rect x="648" y="114" width="288" height="3" rx="1.5" class="blue" />
+  <text x="666" y="140" class="sans kpi-lbl">Fill-Model Holdout Accuracy</text>
+  <text x="666" y="180" class="mono kpi-val" fill="#68b5e8">86.9%</text>
+  <text x="666" y="203" class="sans kpi-foot">Calibrated GBC on 846 unseen 5m alerts</text>
+
+  <!-- KPI 4 -->
+  <rect x="954" y="114" width="290" height="106" rx="10" class="card" />
+  <rect x="954" y="114" width="290" height="3" rx="1.5" class="petrol" />
+  <text x="972" y="140" class="sans kpi-lbl">100x Round-Trip Margin Saved</text>
+  <text x="972" y="180" class="mono kpi-val petrol">+5.6%</text>
+  <text x="972" y="203" class="sans kpi-foot">Starting margin kept per round trip</text>
+
+  <!-- LEFT MAIN PANEL: Stacked Net Execution Cost Comparison -->
+  <rect x="36" y="238" width="760" height="446" rx="10" class="card" />
+  <text x="58" y="268" class="sans card-title">One-Way Net Execution Cost Breakdown (bps)</text>
+  <text x="58" y="286" class="sans card-sub">Net Cost = Exchange Fee + 18% GST + Spread/Impact Slippage + Missed-Fill / Adverse-Selection Cost</text>
+
+  <!-- Legend -->
+  <rect x="58" y="302" width="12" height="12" rx="2.5" class="blue" />
+  <text x="76" y="312" class="sans" fill="#b4c4ce" font-size="11.5">Fees + 18% GST</text>
+  <rect x="195" y="302" width="12" height="12" rx="2.5" class="slate" />
+  <text x="213" y="312" class="sans" fill="#b4c4ce" font-size="11.5">Spread &amp; Slippage</text>
+  <rect x="348" y="302" width="12" height="12" rx="2.5" class="coral" />
+  <text x="366" y="312" class="sans" fill="#b4c4ce" font-size="11.5">Missed-Fill / Adverse Selection</text>
+
+  <!-- Scale: 1 bps = 54 px (max 9.0 bps = 486 px starting at x=212) -->
+  <!-- Gridlines -->
+  <line x1="212" y1="332" x2="212" y2="512" stroke="#263640" stroke-width="1" />
+  <line x1="320" y1="332" x2="320" y2="512" stroke="#1b2730" stroke-width="1" stroke-dasharray="3,3" />
+  <line x1="428" y1="332" x2="428" y2="512" stroke="#1b2730" stroke-width="1" stroke-dasharray="3,3" />
+  <line x1="536" y1="332" x2="536" y2="512" stroke="#1b2730" stroke-width="1" stroke-dasharray="3,3" />
+  <line x1="644" y1="332" x2="644" y2="512" stroke="#1b2730" stroke-width="1" stroke-dasharray="3,3" />
+
+  <!-- Row 1: Today's Webhook (Always Market) -> 5.90 + 2.58 + 0.00 = 8.48 bps -->
+  <text x="58" y="356" class="sans bar-lbl">Today's Webhook</text>
+  <text x="58" y="372" class="sans bar-sub">Always Market · 100% fill</text>
+  <rect x="212" y="340" width="318.6" height="36" rx="4" class="blue" />
+  <rect x="530.6" y="340" width="139.3" height="36" rx="0" class="slate" />
+  <text x="371" y="362" text-anchor="middle" class="mono bar-num">5.90</text>
+  <text x="600" y="362" text-anchor="middle" class="mono bar-num">2.58</text>
+  <text x="684" y="363" class="mono bar-tot ink">8.48 bps</text>
+
+  <!-- Row 2: Maker-Only -> 1.92 + 0.21 + 4.58 = 6.71 bps -->
+  <text x="58" y="418" class="sans bar-lbl">Maker-Only</text>
+  <text x="58" y="434" class="sans bar-sub">Passive Limit · 81.3% fill</text>
+  <rect x="212" y="402" width="103.7" height="36" rx="4" class="blue" />
+  <rect x="315.7" y="402" width="11.3" height="36" class="slate" />
+  <rect x="327.0" y="402" width="247.3" height="36" rx="3" class="coral" />
+  <text x="263" y="424" text-anchor="middle" class="mono bar-num">1.92</text>
+  <text x="450" y="424" text-anchor="middle" class="mono bar-num">4.58 missed/adv</text>
+  <text x="588" y="425" class="mono bar-tot saffron">6.71 bps</text>
+
+  <!-- Row 3: Execution Router -> 3.50 + 1.58 + 0.62 = 5.70 bps -->
+  <rect x="48" y="458" width="736" height="52" rx="7" fill="#102526" stroke="#1f5d57" stroke-width="1.2" />
+  <text x="58" y="480" class="sans bar-lbl petrol">Execution Router</text>
+  <text x="58" y="496" class="sans bar-sub">Adaptive · 100% fill · Best</text>
+  <rect x="212" y="466" width="189.0" height="36" rx="4" class="petrol" />
+  <rect x="401.0" y="466" width="85.3" height="36" class="slate" />
+  <rect x="486.3" y="466" width="33.5" height="36" rx="3" class="coral" />
+  <text x="306" y="488" text-anchor="middle" class="mono bar-num" fill="#06221e">3.50</text>
+  <text x="443" y="488" text-anchor="middle" class="mono bar-num">1.58</text>
+  <text x="534" y="489" class="mono bar-tot petrol">5.70 bps  (−32.8%)</text>
+
+  <!-- X-Axis Ticks -->
+  <text x="212" y="528" text-anchor="middle" class="mono" fill="#6e8492" font-size="10.5">0 bps</text>
+  <text x="320" y="528" text-anchor="middle" class="mono" fill="#6e8492" font-size="10.5">2 bps</text>
+  <text x="428" y="528" text-anchor="middle" class="mono" fill="#6e8492" font-size="10.5">4 bps</text>
+  <text x="536" y="528" text-anchor="middle" class="mono" fill="#6e8492" font-size="10.5">6 bps</text>
+  <text x="644" y="528" text-anchor="middle" class="mono" fill="#6e8492" font-size="10.5">8 bps</text>
+
+  <!-- Compact Summary Table inside Left Panel -->
+  <rect x="58" y="544" width="716" height="122" rx="7" class="subcard" />
+  <line x1="58" y1="572" x2="774" y2="572" stroke="#1e2c35" stroke-width="1" />
+  <line x1="58" y1="603" x2="774" y2="603" stroke="#18232b" stroke-width="1" />
+  <line x1="58" y1="634" x2="774" y2="634" stroke="#18232b" stroke-width="1" />
+
+  <text x="72" y="562" class="sans tbl-hdr">Policy</text>
+  <text x="276" y="562" text-anchor="end" class="sans tbl-hdr">Fee+GST</text>
+  <text x="376" y="562" text-anchor="end" class="sans tbl-hdr">Slippage</text>
+  <text x="488" y="562" text-anchor="end" class="sans tbl-hdr">Missed/Adv</text>
+  <text x="584" y="562" text-anchor="end" class="sans tbl-hdr">Total</text>
+  <text x="670" y="562" text-anchor="end" class="sans tbl-hdr">Fill Rate</text>
+  <text x="760" y="562" text-anchor="end" class="sans tbl-hdr">vs Market</text>
+
+  <text x="72" y="592" class="sans tbl-cell">Today's Webhook</text>
+  <text x="276" y="592" text-anchor="end" class="mono tbl-cell">5.90</text>
+  <text x="376" y="592" text-anchor="end" class="mono tbl-cell">2.58</text>
+  <text x="488" y="592" text-anchor="end" class="mono tbl-cell">0.00</text>
+  <text x="584" y="592" text-anchor="end" class="mono tbl-cell">8.48 bps</text>
+  <text x="670" y="592" text-anchor="end" class="mono tbl-cell">100.0%</text>
+  <text x="760" y="592" text-anchor="end" class="mono" fill="#7f95a3" font-size="11.5">Baseline</text>
+
+  <text x="72" y="623" class="sans tbl-cell">Maker-Only</text>
+  <text x="276" y="623" text-anchor="end" class="mono tbl-cell">1.92</text>
+  <text x="376" y="623" text-anchor="end" class="mono tbl-cell">0.21</text>
+  <text x="488" y="623" text-anchor="end" class="mono coral" font-size="11.5">4.58</text>
+  <text x="584" y="623" text-anchor="end" class="mono tbl-cell">6.71 bps</text>
+  <text x="670" y="623" text-anchor="end" class="mono coral" font-size="11.5">81.3%</text>
+  <text x="760" y="623" text-anchor="end" class="mono saffron" font-size="11.5">−20.9%</text>
+
+  <text x="72" y="654" class="sans tbl-cell petrol" font-weight="700">Execution Router</text>
+  <text x="276" y="654" text-anchor="end" class="mono tbl-cell">3.50</text>
+  <text x="376" y="654" text-anchor="end" class="mono tbl-cell">1.58</text>
+  <text x="488" y="654" text-anchor="end" class="mono petrol" font-size="11.5">0.62</text>
+  <text x="584" y="654" text-anchor="end" class="mono petrol" font-size="11.5" font-weight="700">5.70 bps</text>
+  <text x="670" y="654" text-anchor="end" class="mono petrol" font-size="11.5" font-weight="700">100.0%</text>
+  <text x="760" y="654" text-anchor="end" class="mono petrol" font-size="11.5" font-weight="700">−32.8%</text>
+
+  <!-- RIGHT MAIN PANEL: Exchange Value, Liquidity & Latency -->
+  <rect x="814" y="238" width="430" height="446" rx="10" class="card" />
+  <text x="836" y="268" class="sans card-title">Execution Quality &amp; Exchange Value</text>
+  <text x="836" y="286" class="sans card-sub">Why Delta Exchange &amp; F&amp;O traders both win</text>
+
+  <!-- Metric Bar 1: Missed-Fill Drag Cut -->
+  <rect x="836" y="304" width="386" height="84" rx="7" class="subcard" />
+  <text x="852" y="326" class="sans kpi-lbl">Missed-Fill / Adverse Selection Cut vs Maker-Only</text>
+  <text x="1206" y="326" text-anchor="end" class="mono petrol" font-size="13" font-weight="700">−86.5%</text>
+  <rect x="852" y="338" width="354" height="10" rx="5" fill="#1b2730" />
+  <rect x="852" y="338" width="354" height="10" rx="5" class="coral" opacity="0.45" />
+  <rect x="852" y="356" width="354" height="10" rx="5" fill="#1b2730" />
+  <rect x="852" y="356" width="48" height="10" rx="5" class="petrol" />
+  <text x="852" y="381" class="mono" fill="#8ea2af" font-size="10.5">Maker-Only: 4.58 bps   →   Execution Router: 0.62 bps</text>
+
+  <!-- Metric Bar 2: Passive Maker Share + Options Unlock -->
+  <rect x="836" y="400" width="386" height="92" rx="7" class="subcard" />
+  <text x="852" y="422" class="sans kpi-lbl">Order-Book &amp; Product Mix Shift</text>
+
+  <text x="852" y="444" class="sans" fill="#b4c4ce" font-size="11.5">Options / Spreads Unlocked</text>
+  <text x="1206" y="444" text-anchor="end" class="mono saffron" font-size="11.5" font-weight="700">61% (vs 0%)</text>
+  <rect x="852" y="451" width="354" height="8" rx="4" fill="#1b2730" />
+  <rect x="852" y="451" width="216" height="8" rx="4" class="saffron" />
+
+  <text x="852" y="476" class="sans" fill="#b4c4ce" font-size="11.5">Passive Maker Liquidity Added</text>
+  <text x="1206" y="476" text-anchor="end" class="mono petrol" font-size="11.5" font-weight="700">28% (vs 0%)</text>
+  <rect x="852" y="482" width="354" height="8" rx="4" fill="#1b2730" />
+  <rect x="852" y="482" width="99" height="8" rx="4" class="petrol" />
+
+  <!-- Metric Box 3: System & Model Specs -->
+  <rect x="836" y="506" width="386" height="160" rx="7" class="subcard" />
+  <text x="852" y="528" class="sans kpi-lbl">System Architecture &amp; Latency Profile</text>
+
+  <text x="852" y="553" class="sans" fill="#9fb2be" font-size="11.5">Internal Compute (Gate + M1 + M2)</text>
+  <text x="1206" y="553" text-anchor="end" class="mono petrol" font-size="12" font-weight="700">&lt; 15 ms (CPU)</text>
+
+  <line x1="852" y1="564" x2="1206" y2="564" stroke="#18232b" stroke-width="1" />
+  <text x="852" y="582" class="sans" fill="#9fb2be" font-size="11.5">Native AlgoHub VPC Target</text>
+  <text x="1206" y="582" text-anchor="end" class="mono ink" font-size="12" font-weight="600">&lt; 25 ms end-to-end</text>
+
+  <line x1="852" y1="593" x2="1206" y2="593" stroke="#18232b" stroke-width="1" />
+  <text x="852" y="611" class="sans" fill="#9fb2be" font-size="11.5">Forecasting Horizon (Markets)</text>
+  <text x="1206" y="611" text-anchor="end" class="mono ink" font-size="11.5">30d 1h → 24h GARCH(1,1)</text>
+
+  <line x1="852" y1="622" x2="1206" y2="622" stroke="#18232b" stroke-width="1" />
+  <text x="852" y="640" class="sans" fill="#9fb2be" font-size="11.5">Retail F&amp;O Benchmark Context</text>
+  <text x="1206" y="640" text-anchor="end" class="mono coral" font-size="11.5">87.7% loss (SEBI FY26)</text>
+
+  <text x="852" y="658" class="mono" fill="#667c8a" font-size="10">Source: Delta Exchange v2 /v2/history/candles (BTCUSD + ETHUSD)</text>
+</svg>
